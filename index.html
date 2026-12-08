@@ -161,7 +161,7 @@ details.key summary{font-weight:700;cursor:pointer;min-height:28px}
 <section class="panel" id="panel">
   <div class="pane on" data-pane="ai">
     <button class="big" id="aiBtn"><svg viewBox="0 0 24 24"><path d="M12 2l2.2 6.3L20 10l-5.8 1.7L12 18l-2.2-6.3L4 10l5.8-1.7zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg><span id="aiLbl">AI Auto Enhance</span></button>
-    <div class="chips" id="engines"><button class="chip" data-e="cloud">Pro AI retouch (cloud, best)</button><button class="chip" data-e="device">On-device (free)</button></div>
+    <div class="chips" id="engines"><button class="chip" data-e="hd">AI HD (free, on phone)</button><button class="chip" data-e="device">Quick</button><button class="chip" data-e="cloud">Gemini (paid)</button></div>
     <p class="sm" id="engNote"></p>
     <div class="chips" id="styles"></div>
     <div class="note" id="aiNote"></div>
@@ -882,11 +882,11 @@ Rules: faces = tight boxes around every clearly visible human face (forehead to 
   S.smooth=cl(+v.smooth||0,0,80);S.glow=cl(+v.glow||0,0,20);S.grain=3;S.fade=0;if(S.bg==='none')S.depth=cl(+v.depth||0,0,40);S.filter=FIL.some(f=>f.id===v.filter)?v.filter:'none';S.fstr=cl(+v.filterStrength||60,0,100);
   cur.faces=(Array.isArray(v.faces)?v.faces:[]).filter(f=>f&&[f.x,f.y,f.w,f.h].every(n=>typeof n==='number'&&n>=0&&n<=1.2)&&f.w>.01&&f.h>.01).slice(0,8);
   return String(v.note||'Photo enhanced.')}
-let engine=ls.get('roop.engine')||(ls.get('roop.key')?'cloud':'device');
+let engine=ls.get('roop.engine2')||'hd';
 function engUI(){$$('[data-e]').forEach(b=>b.classList.toggle('on',b.dataset.e===engine));const k=!!($('#apiKey').value||'').trim();
-  $('#engNote').innerHTML=engine==='cloud'?(k?'Uses Google Gemini 3 Pro Image — a full professional retouch at up to 4K. Billed to your Gemini key per photo. Undo brings the original back.':'Needs your Gemini API key — <a href="#" id="goKey">add it in AI Studio → settings</a>.'):'Free and instant, but only light tone and sharpness fixes.';
+  $('#engNote').innerHTML=engine==='cloud'?(k?'Uses Google Gemini 3 Pro Image — a full professional retouch at up to 4K. Billed to your Gemini key per photo. Undo brings the original back.':'Needs your Gemini API key — <a href="#" id="goKey">add it in AI Studio → settings</a>.'):engine==='hd'?'Runs the Real-ESRGAN AI model on your phone’s graphics chip: rebuilds fine detail, removes noise and upscales up to 4×, then applies a professional retouch. Free; the AI (~35 MB) downloads once.':'Instant tone, sharpness and skin fixes only — no AI detail rebuild.';
   const g=$('#goKey');if(g)g.onclick=e=>{e.preventDefault();$('[data-t=studio]').click();$('#keyBox').open=true;$('#apiKey').focus()}}
-$('#engines').onclick=e=>{const b=e.target.closest('[data-e]');if(!b)return;engine=b.dataset.e;ls.set('roop.engine',engine);engUI()};
+$('#engines').onclick=e=>{const b=e.target.closest('[data-e]');if(!b)return;engine=b.dataset.e;ls.set('roop.engine2',engine);engUI()};
 $('#apiKey').addEventListener('input',engUI);engUI();
 function retouchPrompt(){const sty={natural:'',glam:' Give it a polished editorial beauty finish while staying realistic.',bright:' Keep the overall mood bright and airy.',moody:' Give it a slightly deeper, cinematic tonal mood.'}[style]||'';
   return `Retouch this photograph exactly like a world-class professional photo retoucher working in Lightroom and Photoshop for a high-end client.
@@ -904,7 +904,40 @@ async function cloudRetouch(P){busy('Preparing your photo…');cmpOff();
   const res=await gemini(retouchPrompt(),src,'4K'),im=await decodeImg(res);
   P.bv=(P.bv||0)+1;P.file=res;P.ops=[];P.iw=im.naturalWidth;P.ih=im.naturalHeight;P.base=toBase(im,im.naturalWidth,im.naturalHeight);P.w0=P.base.width;P.ref=copyID(P.base);P.faces=[];dropMask(P);
   S=P.S={...DEF,...Object.fromEntries(BGK.map(k=>[k,P.S[k]]))};P.thumb=thumbOf(P.base);setDims();bgC.key=null;syncUI();req();commit('geo');renderStrip()}
-$('#aiBtn').onclick=async()=>{if(cur&&engine==='cloud'){if(!($('#apiKey').value||'').trim()){engUI();return toast('Add your Gemini API key first (AI Studio → settings)')}
+
+/* ---------- AI HD: Real-ESRGAN (general x4v3) running on the phone via ONNX Runtime WebGPU ---------- */
+let ORT=null,SRS=null,SREP='';
+async function srSession(){if(SRS)return SRS;busy('Loading AI HD model (one-time download, ~35 MB)…');
+  ORT=await import('./vendor/ort/ort.all.min.mjs');ORT.env.wasm.wasmPaths=new URL('vendor/ort/',location.href).href;ORT.env.wasm.numThreads=1;
+  const url=new URL('vendor/models/x4v3.onnx',location.href).href;
+  if(navigator.gpu){try{SRS=await ORT.InferenceSession.create(url,{executionProviders:['webgpu']});SREP='webgpu';return SRS}catch(e){console.warn('webgpu',e)}}
+  SRS=await ORT.InferenceSession.create(url,{executionProviders:['wasm']});SREP='wasm';return SRS}
+async function aiHD(P,pre){const sess=await srSession();
+  let src=P.file;if(P.ops.length){busy(pre+'Preparing…');src=(GPU?await exportGPU(P,1,t=>busy(pre+t)):await exportFull(P,1,t=>busy(pre+t))).blob}
+  const im=await decodeImg(src),iw=im.naturalWidth,ih=im.naturalHeight,maxIn=SREP==='webgpu'?1.5e6:.6e6;
+  const k=Math.min(1,Math.sqrt(maxIn/(iw*ih)),2000/Math.max(iw,ih)),wi=Math.max(16,Math.round(iw*k)),hi=Math.max(16,Math.round(ih*k)),Wo=wi*4,Ho=hi*4;
+  const ic=document.createElement('canvas');ic.width=wi;ic.height=hi;const ig=ic.getContext('2d',{willReadFrequently:true});ig.imageSmoothingQuality='high';ig.drawImage(im,0,0,wi,hi);const D=ig.getImageData(0,0,wi,hi).data;
+  const mcu=Math.ceil(Wo/8),BH=Math.max(32,32*Math.floor(Math.min(768,8*Math.floor(65535/mcu))/32)),th=BH/4,tw=192,pad=10,IW=tw+2*pad,IH=th+2*pad,OW=IW*4,OH=IH*4,PL=IW*IH,OPL=OW*OH;
+  const JS=await jpegLib(),hdr=new JS(95).header(Wo,Ho,mcu*BH/8),enc=await encPool(),segs=[],fly=[],nb=Math.ceil(hi/th),nt=Math.ceil(wi/tw);
+  const oc=document.createElement('canvas'),t=new Float32Array(3*PL);let done=0;const t0=performance.now();
+  for(let ty=0,bi=0;ty<hi;ty+=th,bi++){const rows=Math.min(th,hi-ty),oh=rows*4,band=new Uint8ClampedArray(Wo*oh*4);
+    oc.width=Wo;oc.height=oh;const og=oc.getContext('2d',{willReadFrequently:true});og.imageSmoothingEnabled=true;og.imageSmoothingQuality='high';og.drawImage(im,0,ty/hi*ih,iw,rows/hi*ih,0,0,Wo,oh);const od=og.getImageData(0,0,Wo,oh).data;
+    for(let tx=0;tx<wi;tx+=tw){const cols=Math.min(tw,wi-tx);
+      for(let y=0;y<IH;y++){const sy=Math.min(hi-1,Math.max(0,ty-pad+y));for(let x=0;x<IW;x++){const sx=Math.min(wi-1,Math.max(0,tx-pad+x)),si=(sy*wi+sx)*4,di=y*IW+x;t[di]=D[si]/255;t[PL+di]=D[si+1]/255;t[2*PL+di]=D[si+2]/255}}
+      const r=await sess.run({input:new ORT.Tensor('float32',t,[1,3,IH,IW])}),o=r.output.data;
+      for(let y=0;y<oh;y++){const oy=(y+pad*4)*OW;for(let x=0;x<cols*4;x++){const oi=oy+x+pad*4,bx=tx*4+x,q=(y*Wo+bx)*4;
+        band[q]=o[oi]*165.75+od[q]*.35;band[q+1]=o[OPL+oi]*165.75+od[q+1]*.35;band[q+2]=o[2*OPL+oi]*165.75+od[q+2]*.35;band[q+3]=255}}
+      done++;const el=(performance.now()-t0)/1000,eta=Math.max(0,Math.round(el/done*(nb*nt-done)));busy(`${pre}AI HD: rebuilding detail… ${Math.round(done/(nb*nt)*100)}% (about ${eta}s left)`);await tick()}
+    const kk=bi;fly.push(enc.seg(kk,Wo,band,oh).then(s=>{segs[kk]=s}));if(fly.length>=enc.n*2)await fly.shift()}
+  await Promise.all(fly);const parts=[hdr];segs.forEach((sg,i)=>{parts.push(sg);if(i<segs.length-1)parts.push(new Uint8Array([0xFF,0xD0+(i%8)]))});parts.push(new Uint8Array([0xFF,0xD9]));
+  const res=new Blob(parts,{type:'image/jpeg'}),im2=await decodeImg(res);
+  P.bv=(P.bv||0)+1;P.file=res;P.ops=[];P.iw=Wo;P.ih=Ho;P.base=toBase(im2,Wo,Ho);P.w0=P.base.width;P.ref=copyID(P.base);P.faces=[];dropMask(P);P.thumb=thumbOf(P.base)}
+$('#aiBtn').onclick=async()=>{if(cur&&engine==='hd'){const start=photos.indexOf(cur),list=sync&&photos.length>1?photos.slice():[cur];$('#aiBtn').disabled=true;let ok=0,err='';
+    for(const [n,P] of list.entries()){const pre=list.length>1?`Photo ${n+1} of ${list.length}: `:'';select(photos.indexOf(P));try{const keepBgS=Object.fromEntries(BGK.map(k=>[k,P.S[k]]));await aiHD(P,pre);setDims();bgC.key=null;
+        localAuto();Object.assign(S,keepBgS,{sharpen:10,denoise:0,hdr:10,clarity:8,contrast:Math.min(S.contrast,10),vibrance:4,smooth:S.smooth?20:0,grain:4});syncUI();req();commit('geo',{noSync:true});renderStrip();ok++}catch(e){console.error(e);err=String(e&&e.message||e)}}
+    select(start);busy(null);$('#aiBtn').disabled=false;const nt=$('#aiNote');
+    nt.textContent=ok?`AI HD done${SREP==='wasm'?' (this phone has no WebGPU, so a smaller size was used)':''}: detail rebuilt with Real-ESRGAN, noise removed, upscaled to ${cur.iw}×${cur.ih}, plus a professional retouch. Hold compare to see the original; Undo restores it.`:'AI HD failed: '+err.slice(0,160)+' — try Quick instead.';nt.classList.add('on');return}
+  if(cur&&engine==='cloud'){if(!($('#apiKey').value||'').trim()){engUI();return toast('Add your Gemini API key first (AI Studio → settings)')}
     const start=photos.indexOf(cur),list=sync&&photos.length>1?photos.slice():[cur];$('#aiBtn').disabled=true;let ok=0,err='';
     for(const [n,P] of list.entries()){select(photos.indexOf(P));try{await cloudRetouch(P);ok++}catch(e){console.error(e);err=String(e&&e.message||e)}}
     select(start);busy(null);$('#aiBtn').disabled=false;const nt=$('#aiNote');

@@ -17,3 +17,4 @@ Open https://galhotra87.github.io/roop-studio/ in Safari → Share → **Add to 
 - Location photos: [Unsplash](https://unsplash.com) (Unsplash License), loaded at runtime
 - AI Studio: Google Gemini API, called directly from the browser with the user's key
 - Streaming JPEG encoder adapted from [jpeg-js](https://github.com/jpeg-js/jpeg-js) (BSD-3-Clause)
+- AI HD: [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) realesr-general-x4v3 (BSD-3-Clause), converted to ONNX, run on the phone with [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT) using WebGPU
