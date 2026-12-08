@@ -161,6 +161,8 @@ details.key summary{font-weight:700;cursor:pointer;min-height:28px}
 <section class="panel" id="panel">
   <div class="pane on" data-pane="ai">
     <button class="big" id="aiBtn"><svg viewBox="0 0 24 24"><path d="M12 2l2.2 6.3L20 10l-5.8 1.7L12 18l-2.2-6.3L4 10l5.8-1.7zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg><span id="aiLbl">AI Auto Enhance</span></button>
+    <div class="chips" id="engines"><button class="chip" data-e="cloud">Pro AI retouch (cloud, best)</button><button class="chip" data-e="device">On-device (free)</button></div>
+    <p class="sm" id="engNote"></p>
     <div class="chips" id="styles"></div>
     <div class="note" id="aiNote"></div>
     <h2>HD enhance</h2>
@@ -880,7 +882,34 @@ Rules: faces = tight boxes around every clearly visible human face (forehead to 
   S.smooth=cl(+v.smooth||0,0,80);S.glow=cl(+v.glow||0,0,20);S.grain=3;S.fade=0;if(S.bg==='none')S.depth=cl(+v.depth||0,0,40);S.filter=FIL.some(f=>f.id===v.filter)?v.filter:'none';S.fstr=cl(+v.filterStrength||60,0,100);
   cur.faces=(Array.isArray(v.faces)?v.faces:[]).filter(f=>f&&[f.x,f.y,f.w,f.h].every(n=>typeof n==='number'&&n>=0&&n<=1.2)&&f.w>.01&&f.h>.01).slice(0,8);
   return String(v.note||'Photo enhanced.')}
-$('#aiBtn').onclick=async()=>{if(!cur)return toast('Choose a photo first');const btn=$('#aiBtn'),start=photos.indexOf(cur);
+let engine=ls.get('roop.engine')||(ls.get('roop.key')?'cloud':'device');
+function engUI(){$$('[data-e]').forEach(b=>b.classList.toggle('on',b.dataset.e===engine));const k=!!($('#apiKey').value||'').trim();
+  $('#engNote').innerHTML=engine==='cloud'?(k?'Uses Google Gemini 3 Pro Image — a full professional retouch at up to 4K. Billed to your Gemini key per photo. Undo brings the original back.':'Needs your Gemini API key — <a href="#" id="goKey">add it in AI Studio → settings</a>.'):'Free and instant, but only light tone and sharpness fixes.';
+  const g=$('#goKey');if(g)g.onclick=e=>{e.preventDefault();$('[data-t=studio]').click();$('#keyBox').open=true;$('#apiKey').focus()}}
+$('#engines').onclick=e=>{const b=e.target.closest('[data-e]');if(!b)return;engine=b.dataset.e;ls.set('roop.engine',engine);engUI()};
+$('#apiKey').addEventListener('input',engUI);engUI();
+function retouchPrompt(){const sty={natural:'',glam:' Give it a polished editorial beauty finish while staying realistic.',bright:' Keep the overall mood bright and airy.',moody:' Give it a slightly deeper, cinematic tonal mood.'}[style]||'';
+  return `Retouch this photograph exactly like a world-class professional photo retoucher working in Lightroom and Photoshop for a high-end client.
+Keep EVERYTHING the same: the framing, every person, their identity, face shape, facial features, eyes, nose, lips, age, expressions, hair style, poses, hands, jewellery, clothing and the entire background and objects. Do not add, remove or move anything. Do not slim, reshape or beautify faces.
+Improve only the photographic quality:
+- Skin: professional frequency-separation retouch — remove temporary blemishes and spots, soften fine wrinkles, under-eye darkness and uneven redness subtly, while keeping real skin texture and pores. No plastic or airbrushed look.
+- Detail: crisp, in-focus eyes, eyelashes, eyebrows, hair strands, glasses, jewellery and fabric texture; remove sensor noise, blur and compression artifacts.
+- Light and colour: correct white balance and skin tones, natural flattering light on faces, rich but natural contrast with deep blacks and protected highlights, true-to-life colours. Never washed out, never over-saturated, no HDR halos, no glow.
+- Overall: it must look like an untouched photo taken with a professional full-frame camera and a premium lens — nobody should be able to tell it was edited.${sty}
+Output the same photo at the highest resolution.`}
+async function cloudRetouch(P){busy('Preparing your photo…');cmpOff();
+  let src=P.file;if(P.ops.length){const r=GPU?await exportGPU(P,1,t=>busy(t)):await exportFull(P,1,t=>busy(t));src=r.blob}
+  if(!src||src.size>7e6||!/jpe?g|png|webp/i.test(src.type||'')){const im=await decodeImg(P.file),k=Math.min(1,3072/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);src=await canvasBlob(c,'image/jpeg',.95)}
+  busy('Pro AI retouch in progress… (30–90 s)');
+  const res=await gemini(retouchPrompt(),src,'4K'),im=await decodeImg(res);
+  P.bv=(P.bv||0)+1;P.file=res;P.ops=[];P.iw=im.naturalWidth;P.ih=im.naturalHeight;P.base=toBase(im,im.naturalWidth,im.naturalHeight);P.w0=P.base.width;P.ref=copyID(P.base);P.faces=[];dropMask(P);
+  S=P.S={...DEF,...Object.fromEntries(BGK.map(k=>[k,P.S[k]]))};P.thumb=thumbOf(P.base);setDims();bgC.key=null;syncUI();req();commit('geo');renderStrip()}
+$('#aiBtn').onclick=async()=>{if(cur&&engine==='cloud'){if(!($('#apiKey').value||'').trim()){engUI();return toast('Add your Gemini API key first (AI Studio → settings)')}
+    const start=photos.indexOf(cur),list=sync&&photos.length>1?photos.slice():[cur];$('#aiBtn').disabled=true;let ok=0,err='';
+    for(const [n,P] of list.entries()){select(photos.indexOf(P));try{await cloudRetouch(P);ok++}catch(e){console.error(e);err=String(e&&e.message||e)}}
+    select(start);busy(null);$('#aiBtn').disabled=false;const nt=$('#aiNote');
+    nt.textContent=ok?`${ok>1?ok+' photos':'Photo'} professionally retouched by Gemini at up to 4K. Hold the compare button to see the original; Undo restores it.`:'Pro AI retouch failed: '+(/Failed to fetch|NetworkError|Load failed/i.test(err)?'could not reach Google AI — use the installed GitHub app and check internet.':err.slice(0,160));nt.classList.add('on');return}
+if(!cur)return toast('Choose a photo first');const btn=$('#aiBtn'),start=photos.indexOf(cur);
   const list=sync&&photos.length>1?photos.slice():[cur];
   let sample=await use('sample'),lim=null;if(sample){try{lim=await sample.limits()}catch(e){}}if(!lim||!lim.images)sample=null;
   btn.disabled=true;let note='';
@@ -1026,12 +1055,12 @@ function buildPrompt(){const extra=$('#custom').value.trim(),kid=ocat==='kids'||
   if(extra)parts.push(`Additional request: ${extra}`);
   if(!parts.length)return null;
   return `Edit this photograph. ${parts.join(' ')} Keep ${who}'s face, identity, age, skin tone, hairstyle, expression and body proportions exactly the same — do not beautify or alter facial features. Photorealistic, high detail, true-to-life skin texture, professional camera quality. No text, logos or watermarks.`}
-async function gemini(prompt,blob){const key=($('#apiKey').value||'').trim();if(!key)throw new Error('nokey');
+async function gemini(prompt,blob,size='2K'){const key=($('#apiKey').value||'').trim();if(!key)throw new Error('nokey');
   const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(blob)});
   const ar=W/H,best=RATIOS.reduce((a,b)=>Math.abs(b[0]/b[1]-ar)<Math.abs(a[0]/a[1]-ar)?b:a);const model=$('#model').value;
   const call=cfg=>fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},
     body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt},{inlineData:{mimeType:'image/jpeg',data:b64}}]}],generationConfig:cfg})});
-  let r=await call({responseModalities:['IMAGE'],imageConfig:{aspectRatio:best.join(':'),imageSize:'2K'}});
+  let r=await call({responseModalities:['IMAGE'],imageConfig:{aspectRatio:best.join(':'),imageSize:size}});
   if(r.status===400)r=await call({responseModalities:['TEXT','IMAGE']});
   const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error((j.error&&j.error.message)||('HTTP '+r.status));
   const parts=(((j.candidates||[])[0]||{}).content||{}).parts||[],p=parts.find(x=>x.inlineData||x.inline_data);
