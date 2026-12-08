@@ -57,6 +57,7 @@ button:focus-visible,input:focus-visible,label:focus-visible{outline:2px solid v
 .has #cv{display:block}
 .cur{position:absolute;border:2px solid #fff;border-radius:50%;pointer-events:none;box-shadow:0 0 0 1px #0008,inset 0 0 0 1px #0008;display:none;transform:translate(-50%,-50%);z-index:2}
 .badge{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:#000a;padding:5px 12px;border-radius:14px;font-weight:700;font-size:13px;display:none;z-index:2}
+.aitag{position:absolute;left:10px;top:10px;padding:5px 10px;border-radius:14px;background:#000b;font-size:12px;font-weight:700;color:#9fe8b0;display:none;z-index:2;pointer-events:none}.aitag.on{display:block}
 .zb{position:absolute;right:10px;bottom:10px;min-height:36px;padding:0 12px;border-radius:18px;background:#000b;font-weight:700;font-size:13px;display:none;z-index:2}
 .zb.on{display:block}
 .drop{position:absolute;inset:0;display:grid;place-items:center;padding:20px;text-align:center}
@@ -77,6 +78,7 @@ button:focus-visible,input:focus-visible,label:focus-visible{outline:2px solid v
   <div class="cur" id="cur"></div>
   <div class="badge" id="badge">Original</div>
   <button class="zb" id="zb">100% · Fit</button>
+  <div class="aitag" id="aiTag"></div>
   <div class="drop"><div class="dz" id="dz">
     <h1>Make your photos flawless</h1>
     <p>Pick one photo or many. AI fixes light, noise, skin and background — and applies the same look to all of them.</p>
@@ -165,6 +167,7 @@ details.key summary{font-weight:700;cursor:pointer;min-height:28px}
     <p class="sm" id="engNote"></p>
     <div class="chips" id="styles"></div>
     <div class="note" id="aiNote"></div>
+    <div class="row" id="aiStrRow" style="display:none"><label for="aiStr">AI strength (Natural ↔ Strong)</label><output id="aiStrO">75</output><input type="range" min="0" max="100" id="aiStr"></div><p class="sm" id="aiInfo" style="display:none"></p>
     <h2>HD enhance</h2>
     <div class="row"><label for="k-dehaze">Dehaze (remove low-light haze)</label><output data-o="dehaze">0</output><input type="range" min="0" max="100" data-k="dehaze" id="k-dehaze"></div>
     <div class="row"><label for="k-hdr">HDR</label><output data-o="hdr">0</output><input type="range" min="0" max="100" data-k="hdr" id="k-hdr"></div>
@@ -177,7 +180,7 @@ details.key summary{font-weight:700;cursor:pointer;min-height:28px}
     <p class="sm">Save renders at full camera resolution or Pro 2× (up to 50 MP) with every edit re-applied to the original pixels, as a high-quality camera-style JPEG.</p>
     <button class="lnk" id="goUltra">Save in AI Ultra (up to 50 MP) →</button><br>
     <button class="lnk" id="resetAll">Reset all edits on this photo</button>
-    <p class="sm">App version 15</p>
+    <p class="sm">App version 16</p>
   </div>
   <div class="pane" data-pane="studio">
     <h2>Outfit</h2>
@@ -267,7 +270,7 @@ const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const app=$('#app'),stage=$('#stage');let cv=$('#cv');const cx=cv.getContext('2d',{willReadFrequently:true}),curEl=$('#cur');
 const use=n=>{try{return window.claude&&window.claude.use?Promise.resolve(window.claude.use(n)).catch(()=>null):Promise.resolve(null)}catch(e){return Promise.resolve(null)}};
 const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
-const MAX=(matchMedia('(pointer:coarse)').matches?1280:1600),MAXP=30;let interactive=false,iT=0;
+const MAX=(matchMedia('(pointer:coarse)').matches?1800:2000),MAXP=30;let interactive=false,iT=0;
 const BGK=['bg','bgBlur','blend','pScale','pX','pY','shadow','autofit'];
 const DEF={exposure:0,brightness:0,contrast:0,highlights:0,shadows:0,warmth:0,tint:0,saturation:0,vibrance:0,sharpen:0,vignette:0,grain:0,fade:0,smooth:0,hdr:0,denoise:0,clarity:0,depth:0,glow:0,dehaze:0,filter:'none',fstr:100,bg:'none',bgBlur:0,blend:50,pScale:100,pX:0,pY:0,shadow:1,autofit:1};
 const ADJ=[['exposure','Exposure',-100,100],['brightness','Brightness',-100,100],['contrast','Contrast',-100,100],['highlights','Highlights',-100,100],['shadows','Shadows',-100,100],['warmth','Warmth',-100,100],['tint','Tint',-100,100],['saturation','Saturation',-100,100],['vibrance','Vibrance',-100,100],['vignette','Vignette',0,100],['fade','Fade',0,100],['grain','Grain',0,100]];
@@ -350,7 +353,7 @@ function syncUI(){
   $$('[data-o]').forEach(o=>{o.textContent=Math.round(S[o.dataset.o])});
   $$('.ft').forEach(b=>b.classList.toggle('on',b.dataset.f===S.filter));
   $$('.bt').forEach(b=>b.classList.toggle('on',b.dataset.b===S.bg));
-  $('#shadowBtn').classList.toggle('on',!!S.shadow);$('#fitBtn').classList.toggle('on',!!S.autofit);
+  $('#shadowBtn').classList.toggle('on',!!S.shadow);if(typeof aiUI==='function')aiUI();$('#fitBtn').classList.toggle('on',!!S.autofit);
   $('#bgOpts').style.display=S.bg==='none'?'none':'block';
 }
 function updUR(){$('#undo').disabled=!cur||cur.hi<=0;$('#redo').disabled=!cur||cur.hi>=cur.hist.length-1}
@@ -669,7 +672,7 @@ const copyID=d=>new ImageData(new Uint8ClampedArray(d.data),d.width,d.height);
 let pid=0;
 function thumbOf(base){const t=document.createElement('canvas'),sc=110/Math.max(base.width,base.height);t.width=Math.round(base.width*sc);t.height=Math.round(base.height*sc);t.getContext('2d').drawImage(idCanvas(base),0,0,t.width,t.height);return t.toDataURL('image/jpeg',.8)}
 function newPhoto(base,name,file,iw,ih){const p={id:++pid,name,file,iw:iw||base.width,ih:ih||base.height,w0:base.width,base,ref:copyID(base),S:{...(sync&&cur?cur.S:DEF)},faces:[],ops:[],hist:[],hi:-1,mask:null,maskP:null,maskState:'none',thumb:thumbOf(base)};
-  p.hist=[{base:p.base,ref:p.ref,S:{...p.S},faces:[],ops:[],file}];p.base=copyID(base);p.hi=0;if(p.S.bg!=='none')p.needFit=true;return p}
+  p.hist=[{base:p.base,ref:p.ref,S:{...p.S},faces:[],ops:[],file,iw:p.iw,ih:p.ih,w0:p.w0}];p.base=copyID(base);p.hi=0;if(p.S.bg!=='none')p.needFit=true;return p}
 function commit(kind,o={}){const P=cur;if(!P)return;const p=P.hist[P.hi];const e={base:kind||!p?copyID(P.base):p.base,ref:kind==='geo'||!p?P.ref:p.ref,S:{...S},faces:P.faces.slice(),ops:P.ops.slice(),file:P.file,iw:P.iw,ih:P.ih,w0:P.w0};
   P.hist=P.hist.slice(0,P.hi+1);P.hist.push(e);if(P.hist.length>12)P.hist.shift();P.hi=P.hist.length-1;updUR();
   if(kind)thumbsSoon();
@@ -702,26 +705,28 @@ function clampView(){const r=stage.getBoundingClientRect();view.z=Math.max(1,Mat
   view.x=Math.max(-mw,Math.min(mw,view.x));view.y=Math.max(-mh,Math.min(mh,view.y));if(view.z<=1.001){view.z=1;view.x=0;view.y=0}}
 function fit(reset){if(!W)return;const r=stage.getBoundingClientRect();sc=Math.min((r.width-24)/W,(r.height-24)/H);if(reset)view={z:1,x:0,y:0};clampView();applyView()}
 const ro=new ResizeObserver(()=>fit());ro.observe(stage);
-$('#zb').onclick=()=>{view={z:1,x:0,y:0};applyView()};
+$('#zb').onclick=()=>animView(()=>{view={z:1,x:0,y:0};applyView()});
 const ptrs=new Map();let gest=null,lastTap={t:0,x:0,y:0};
 const rel=(x,y)=>{const r=stage.getBoundingClientRect();return{x:x-r.left-r.width/2,y:y-r.top-r.height/2}};
 function zoomAt(m,z0,x0,y0,z){view.z=Math.max(1,Math.min(10,z));view.x=m.x-(m.x-x0)*view.z/z0;view.y=m.y-(m.y-y0)*view.z/z0;clampView();applyView()}
 function onCanvas(e){const r=cv.getBoundingClientRect();return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom}
 stage.addEventListener('pointerdown',e=>{if(!cur||e.target.closest('.zb,.busy'))return;e.preventDefault();try{stage.setPointerCapture(e.pointerId)}catch(_){}
+  if(e.isPrimary&&ptrs.size){ptrs.clear();gest=null}/* a new first finger means every earlier finger was lifted (iOS sometimes loses pointerup) */
   ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(ptrs.size===2){if(drawing)endStroke();const [a,b]=[...ptrs.values()];gest={t:'pinch',z0:view.z,x0:view.x,y0:view.y,d0:Math.hypot(a.x-b.x,a.y-b.y)||1,m0:rel((a.x+b.x)/2,(a.y+b.y)/2)};return}
   if(ptrs.size>2)return;
   const now=Date.now(),m=rel(e.clientX,e.clientY);
   if(tab==='retouch'&&onCanvas(e)&&!comparing&&(e.pointerType!=='mouse'||e.button===0)){startStroke(e);return}
-  if(now-lastTap.t<300&&Math.hypot(e.clientX-lastTap.x,e.clientY-lastTap.y)<30){lastTap.t=0;if(view.z>1.01){view={z:1,x:0,y:0};applyView()}else zoomAt(m,1,0,0,2.5);gest=null;return}
+  if(now-lastTap.t<350&&Math.hypot(e.clientX-lastTap.x,e.clientY-lastTap.y)<40){lastTap.t=0;animView(()=>{if(view.z>1.01){view={z:1,x:0,y:0};clampView();applyView()}else zoomAt(m,1,0,0,3)});gest=null;return}
   lastTap={t:now,x:e.clientX,y:e.clientY};gest={t:'pan',sx:e.clientX,sy:e.clientY,x0:view.x,y0:view.y}});
 stage.addEventListener('pointermove',e=>{if(ptrs.has(e.pointerId))ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});moveCur(e);
   if(gest&&gest.t==='pinch'&&ptrs.size>=2){const [a,b]=[...ptrs.values()],d=Math.hypot(a.x-b.x,a.y-b.y),m=rel((a.x+b.x)/2,(a.y+b.y)/2);
     view.z=Math.max(1,Math.min(10,gest.z0*d/gest.d0));view.x=m.x-(gest.m0.x-gest.x0)*view.z/gest.z0;view.y=m.y-(gest.m0.y-gest.y0)*view.z/gest.z0;clampView();applyView();return}
   if(drawing){strokeMove(e);return}
   if(gest&&gest.t==='pan'&&view.z>1){view.x=gest.x0+e.clientX-gest.sx;view.y=gest.y0+e.clientY-gest.sy;clampView();applyView()}});
-function ptrUp(e){ptrs.delete(e.pointerId);if(drawing&&ptrs.size===0)endStroke();if(ptrs.size===1&&gest&&gest.t==='pinch'){const [p]=[...ptrs.values()];gest={t:'pan',sx:p.x,sy:p.y,x0:view.x,y0:view.y}}if(!ptrs.size)gest=null}
-['pointerup','pointercancel'].forEach(t=>stage.addEventListener(t,ptrUp));
+function animView(f){cv.style.transition='width .22s ease,height .22s ease,transform .22s ease';f();clearTimeout(animView.t);animView.t=setTimeout(()=>{cv.style.transition=''},260)}
+function ptrUp(e){ptrs.delete(e.pointerId);if(gest&&gest.t==='pan'&&ptrs.size===0&&Math.hypot(e.clientX-gest.sx,e.clientY-gest.sy)>12)lastTap.t=0;if(drawing&&ptrs.size===0)endStroke();if(ptrs.size===1&&gest&&gest.t==='pinch'){const [p]=[...ptrs.values()];gest={t:'pan',sx:p.x,sy:p.y,x0:view.x,y0:view.y}}if(!ptrs.size)gest=null}
+['pointerup','pointercancel','lostpointercapture'].forEach(t=>stage.addEventListener(t,ptrUp));
 stage.addEventListener('pointerleave',e=>{if(!drawing&&e.pointerType==='mouse')curEl.style.display='none'});
 stage.addEventListener('wheel',e=>{if(!cur)return;e.preventDefault();const m=rel(e.clientX,e.clientY);zoomAt(m,view.z,view.x,view.y,view.z*Math.exp(-e.deltaY*.0018))},{passive:false});
 ['gesturestart','gesturechange'].forEach(t=>document.addEventListener(t,e=>e.preventDefault(),{passive:false}));
@@ -890,7 +895,7 @@ Rules: faces = tight boxes around every clearly visible human face (forehead to 
   return String(v.note||'Photo enhanced.')}
 let engine=ls.get('roop.engine3')||'hf';
 function engUI(){$$('[data-e]').forEach(b=>b.classList.toggle('on',b.dataset.e===engine));const k=!!($('#apiKey').value||'').trim();
-  $('#engNote').innerHTML=engine==='cloud'?(k?'Uses Google Gemini 3 Pro Image — a full professional retouch at up to 4K. Billed to your Gemini key per photo. Undo brings the original back.':'Needs your Gemini API key — <a href="#" id="goKey">add it in AI Studio → settings</a>.'):engine==='hf'?'Sends the photo to the free CodeFormer AI on Hugging Face (big face-restore + Real-ESRGAN background models on a cloud GPU): blurry and hazy faces become sharp, noise is removed and resolution is doubled. Usually 20–90 s; when many people use it you may wait in a queue. Photos are processed on Hugging Face servers.':engine==='hd'?'Runs three AI models on your phone: face detection + GPEN face restore (sharp, clean faces even in low light), Real-ESRGAN detail rebuild and 4× upscale, then a professional retouch with dehaze. Free; the AI (~125 MB) downloads once and stays on the phone.':'Instant tone, sharpness and skin fixes only — no AI detail rebuild.';
+  $('#engNote').innerHTML=engine==='cloud'?(k?'Uses Google Gemini 3 Pro Image — a full professional retouch at up to 4K. Billed to your Gemini key per photo. Undo brings the original back.':'Needs your Gemini API key — <a href="#" id="goKey">add it in AI Studio → settings</a>.'):engine==='hf'?'Model: CodeFormer face restore + Real-ESRGAN detail (free, on a Hugging Face cloud GPU). Blurry and hazy faces become sharp and noise is removed; the result is never smaller than your original. Takes about 20–90 s — if it finishes instantly, it did not run. After it runs, the note shows exactly which model ran, sizes and time. Photos are processed on Hugging Face servers.':engine==='hd'?'Runs three AI models on your phone: face detection + GPEN face restore (sharp, clean faces even in low light), Real-ESRGAN detail rebuild and 4× upscale, then a professional retouch with dehaze. Free; the AI (~125 MB) downloads once and stays on the phone.':'Instant tone, sharpness and skin fixes only — no AI detail rebuild.';
   const g=$('#goKey');if(g)g.onclick=e=>{e.preventDefault();$('[data-t=studio]').click();$('#keyBox').open=true;$('#apiKey').focus()}}
 $('#engines').onclick=e=>{const b=e.target.closest('[data-e]');if(!b)return;engine=b.dataset.e;ls.set('roop.engine3',engine);engUI();prewarm()};
 $('#apiKey').addEventListener('input',engUI);engUI();
@@ -981,36 +986,61 @@ async function exportUltra(P,prog){const base=GPU?await exportGPU(P,1,prog):awai
   const r=await srCore(base.blob,SREP==='webgpu'?3.2e6:1e6,52e6,'AI Ultra: rebuilding detail… ',(oc,y,h)=>{if(!tg){tc.width=tw;tc.height=Math.round(tw*base.h/base.w);tg=tc.getContext('2d')}tg.drawImage(oc,0,y*tc.height,tw,h*tc.height+1)},false);
   r.preview=await canvasBlob(tc,'image/jpeg',.85);return r}
 
-/* ---------- Free cloud AI: CodeFormer Space on Hugging Face (face restore + Real-ESRGAN background, GPU) ---------- */
+/* ---------- Free cloud AI: CodeFormer Space on Hugging Face (face restore + Real-ESRGAN background, GPU) ----------
+   The Space only upscales and rebuilds the background when the photo is at most 1500 px long and 1100 px short;
+   bigger photos are silently processed at 1× with no background AI. So we send it a 1500 px copy, get 2× back,
+   and then blend onto the original at (at least) the original resolution. */
 let GC=null;
-async function cloudFree(P,pre){busy(pre+'Preparing photo…');
-  let src=P.file;if(P.ops.length){src=(GPU?await exportGPU(P,1,t=>busy(pre+t)):await exportFull(P,1,t=>busy(pre+t))).blob}
-  const im=await decodeImg(src),k=Math.min(1,2000/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);
+async function cloudFree(P,pre){const t0=performance.now();busy(pre+'Preparing photo…');
+  let src=(P.ai&&P.file===P.ai.out)?P.ai.src:P.file;if(P.ops.length){src=(GPU?await exportGPU(P,1,t=>busy(pre+t)):await exportFull(P,1,t=>busy(pre+t))).blob}
+  const im=await decodeImg(src),iw=im.naturalWidth,ih=im.naturalHeight,k=Math.min(1,1500/Math.max(iw,ih),1100/Math.min(iw,ih)),c=document.createElement('canvas');c.width=Math.round(iw*k);c.height=Math.round(ih*k);
   const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(im,0,0,c.width,c.height);const up=await canvasBlob(c,'image/jpeg',.95);
-  if(!GC)GC=await import('./vendor/gradio-client.js');busy(pre+'Connecting to the free AI…');
-  const client=await GC.Client.connect('sczhou/CodeFormer'),factor=Math.max(im.naturalWidth,im.naturalHeight)>2600?1:2;
-  const job=client.submit('/inference',[GC.handle_file(new File([up],'photo.jpg',{type:'image/jpeg'})),true,true,true,factor,.88]);let out=null;
+  if(!GC)GC=await import('./vendor/gradio-client.js');busy(pre+'Connecting to the free AI (Hugging Face)…');
+  const client=await GC.Client.connect('sczhou/CodeFormer');
+  const job=client.submit('/inference',[GC.handle_file(new File([up],'photo.jpg',{type:'image/jpeg'})),true,true,true,2,.8]);let out=null;
   for await(const m of job){if(m.type==='status'){if(m.stage==='error')throw new Error(m.message||'The free AI returned an error');
-      busy(pre+(m.position!=null&&m.position>0?`Waiting in the free AI queue — position ${m.position+1}${m.eta?`, about ${Math.round(m.eta)}s`:''}…`:'Free cloud AI is restoring faces and detail…'))}
+      const el=Math.round((performance.now()-t0)/1000);busy(pre+(m.position!=null&&m.position>0?`Waiting in the free AI queue — position ${m.position+1}${m.eta?`, about ${Math.round(m.eta)}s`:''}… (${el}s)`:`CodeFormer AI is restoring faces and Real-ESRGAN is rebuilding detail… ${el}s`))}
     else if(m.type==='data'){out=m.data;break}}
   const f=out&&out[0];if(!f||!f.url)throw new Error('No image came back from the free AI');
   busy(pre+'Downloading the result…');const raw=await (await fetch(f.url)).blob(),ai=await decodeImg(raw);
-  /* keep it natural: match the original's colour/brightness and mix back 25% of the real photo texture */
-  busy(pre+'Blending with your original for a natural look…');const ow=ai.naturalWidth,oh=ai.naturalHeight,mc=document.createElement('canvas');mc.width=ow;mc.height=oh;const mg=mc.getContext('2d',{willReadFrequently:true});mg.imageSmoothingQuality='high';
-  const meanOf=el=>{const t=document.createElement('canvas');t.width=64;t.height=64;const tg=t.getContext('2d',{willReadFrequently:true});tg.drawImage(el,0,0,64,64);const d=tg.getImageData(0,0,64,64).data,m=[0,0,0];for(let i=0;i<d.length;i+=4){m[0]+=d[i];m[1]+=d[i+1];m[2]+=d[i+2]}return m.map(v=>v/4096)};
-  const mo=meanOf(im),ma=meanOf(ai),gn=[0,1,2].map(c=>Math.max(.85,Math.min(1.15,mo[c]/Math.max(1,ma[c]))));
-  mg.drawImage(im,0,0,ow,oh);const od=mg.getImageData(0,0,ow,oh);mg.drawImage(ai,0,0);const ad=mg.getImageData(0,0,ow,oh),A=ad.data,O=od.data;
-  for(let i=0;i<A.length;i+=4){A[i]=A[i]*gn[0]*.75+O[i]*.25;A[i+1]=A[i+1]*gn[1]*.75+O[i+1]*.25;A[i+2]=A[i+2]*gn[2]*.75+O[i+2]*.25}
-  mg.putImageData(ad,0,0);const res=await canvasBlob(mc,'image/jpeg',.95),im2=await decodeImg(res);
+  P.ai={src,raw,str:P.ai&&P.ai.str!=null?P.ai.str:75,info:{model:'CodeFormer + Real-ESRGAN (Hugging Face: sczhou/CodeFormer)',sent:`${c.width}×${c.height}`,got:`${ai.naturalWidth}×${ai.naturalHeight}`,orig:`${iw}×${ih}`,secs:Math.round((performance.now()-t0)/1000)}};
+  await aiBlend(P,pre,im,ai)}
+/* mixes the AI result with the real photo: AI strength, skin-tone match (no orange cast), never smaller than the original */
+async function aiBlend(P,pre,im,ai){busy((pre||'')+'Blending AI with your original…');await tick();
+  im=im||await decodeImg(P.ai.src);ai=ai||await decodeImg(P.ai.raw);
+  const aw=ai.naturalWidth,ah=ai.naturalHeight,iw=im.naturalWidth,ih=im.naturalHeight,sc=Math.min(Math.max(1,iw/aw,ih/ah),Math.sqrt(16e6/(aw*ah)));
+  const ow=Math.round(aw*sc),oh=Math.round(ah*ow/aw),mc=document.createElement('canvas');mc.width=ow;mc.height=oh;const mg=mc.getContext('2d',{willReadFrequently:true});mg.imageSmoothingQuality='high';
+  /* colour statistics on a small copy: whole photo and skin only */
+  const sm=el=>{const t=document.createElement('canvas');t.width=96;t.height=Math.max(8,Math.round(96*oh/ow));const tg=t.getContext('2d',{willReadFrequently:true});tg.imageSmoothingQuality='high';tg.drawImage(el,0,0,t.width,t.height);return tg.getImageData(0,0,t.width,t.height).data};
+  const so=sm(im),sa=sm(ai),G=[0,0,0],Ga=[0,0,0],K=[0,0,0],Ka=[0,0,0];let ks=0;
+  for(let i=0;i<so.length;i+=4){const w=skin(so[i],so[i+1],so[i+2]);for(let c=0;c<3;c++){G[c]+=so[i+c];Ga[c]+=sa[i+c];K[c]+=so[i+c]*w;Ka[c]+=sa[i+c]*w}ks+=w}
+  const gain=(o,a)=>[0,1,2].map(c=>Math.max(.8,Math.min(1.25,o[c]/Math.max(1,a[c]))));const gG=gain(G,Ga),gK=ks>20?gain(K,Ka):gG;
+  const st=Math.max(0,Math.min(100,P.ai.str))/100;
+  mg.drawImage(im,0,0,ow,oh);const od=mg.getImageData(0,0,ow,oh);mg.drawImage(ai,0,0,ow,oh);const ad=mg.getImageData(0,0,ow,oh),A=ad.data,O=od.data;
+  for(let i=0;i<A.length;i+=4){const w=skin(O[i],O[i+1],O[i+2]);
+    for(let c=0;c<3;c++){const gn=gG[c]+(gK[c]-gG[c])*w;A[i+c]=A[i+c]*gn*st+O[i+c]*(1-st)}}
+  mg.putImageData(ad,0,0);const res=await canvasBlob(mc,'image/jpeg',.96),im2=await decodeImg(res);P.ai.out=res;
   P.bv=(P.bv||0)+1;P.file=res;P.ops=[];P.iw=im2.naturalWidth;P.ih=im2.naturalHeight;P.base=toBase(im2,P.iw,P.ih);P.w0=P.base.width;P.ref=copyID(P.base);P.faces=[];dropMask(P);P.thumb=thumbOf(P.base)}
+/* finishing values applied on top of the AI result — shown on the sliders so they can be changed */
+function aiFinish(keepBgS){const people=stats().skin>.02;localAuto();
+  Object.assign(S,keepBgS,{exposure:Math.max(-8,Math.min(8,S.exposure)),contrast:Math.round(S.contrast*.7),highlights:S.highlights,shadows:S.shadows,warmth:0,tint:0,saturation:0,vibrance:6,
+    sharpen:18,clarity:8,hdr:10,denoise:0,dehaze:Math.min(12,S.dehaze),smooth:people?12:0,glow:0,depth:0,grain:2,vignette:0});cur.faces=[]}
+function aiInfoText(P){const i=P.ai&&P.ai.info;if(!i)return'';return`Model used: ${i.model}. Sent ${i.sent} → AI returned ${i.got} in ${i.secs}s. Your original was ${i.orig}; saved size is now ${P.iw}×${P.ih}.`}
+function aiUI(){const on=!!(cur&&cur.ai&&cur.file===cur.ai.out);$('#aiStrRow').style.display=$('#aiInfo').style.display=on?'':'none';const tg=$('#aiTag');tg.classList.toggle('on',on);if(on)tg.textContent=`✓ AI: CodeFormer · ${cur.iw}×${cur.ih}`;
+  if(on){$('#aiStr').value=cur.ai.str;$('#aiStrO').textContent=cur.ai.str;$('#aiInfo').textContent=aiInfoText(cur)}}
+window.__dbg=()=>({engine,cur,S,view,W,H});
+$('#aiStr').oninput=e=>{$('#aiStrO').textContent=e.target.value};
+$('#aiStr').onchange=async e=>{if(!cur||!cur.ai)return;const v=+e.target.value,list=sync&&photos.length>1?photos.filter(p=>p.ai&&p.file===p.ai.out):[cur],start=photos.indexOf(cur);
+  for(const P of list){P.ai.str=v;select(photos.indexOf(P));const keep={...S};await aiBlend(P,'');S=P.S=keep;setDims();bgC.key=null;syncUI();req();commit('geo',{noSync:true})}
+  select(start);busy(null);renderStrip();toast(`AI strength ${v}%`)};
 $('#aiBtn').onclick=async()=>{if(cur&&engine==='hf'){const start=photos.indexOf(cur),list=sync&&photos.length>1?photos.slice():[cur];$('#aiBtn').disabled=true;let ok=0,err='';
     for(const [n,P] of list.entries()){const pre=list.length>1?`Photo ${n+1} of ${list.length}: `:'';select(photos.indexOf(P));try{const keepBgS=Object.fromEntries(BGK.map(k=>[k,P.S[k]]));await cloudFree(P,pre);setDims();bgC.key=null;
-        localAuto();Object.assign(S,keepBgS,{sharpen:0,denoise:0,hdr:0,clarity:0,smooth:0,contrast:Math.min(S.contrast,3),vibrance:0,saturation:0,warmth:0,dehaze:0,grain:3});syncUI();req();commit('geo',{noSync:true});renderStrip();ok++}catch(e){console.error(e);err=String(e&&e.message||e)}}
+        aiFinish(keepBgS);syncUI();req();commit('geo',{noSync:true});renderStrip();ok++}catch(e){console.error(e);err=String(e&&e.message||e)}}
     select(start);busy(null);$('#aiBtn').disabled=false;const nt=$('#aiNote');
-    nt.textContent=ok?`Free cloud AI done: faces restored with CodeFormer, background detail rebuilt and resolution raised to ${cur.iw}×${cur.ih}, plus a light professional finish. Hold compare to see the original; Undo restores it.`:'Free cloud AI did not respond ('+err.slice(0,140)+'). It may be busy — try again in a minute, or use On-phone AI.';nt.classList.add('on');return}
+    nt.textContent=ok?`✓ Free cloud AI applied${list.length>1?` to ${ok} of ${list.length} photos`:''}. ${aiInfoText(cur)} The sliders below show the finishing touches added on top — change any of them. Use “AI strength” for more natural or stronger. Hold compare to see the original; Undo restores it.`:'✗ Free cloud AI was NOT applied — your photo is unchanged ('+err.slice(0,140)+'). The free server may be busy or asleep — try again in a minute, or use On-phone AI.';nt.classList.add('on');return}
   if(cur&&engine==='hd'){const start=photos.indexOf(cur),list=sync&&photos.length>1?photos.slice():[cur];$('#aiBtn').disabled=true;let ok=0,err='';
     for(const [n,P] of list.entries()){const pre=list.length>1?`Photo ${n+1} of ${list.length}: `:'';select(photos.indexOf(P));try{const keepBgS=Object.fromEntries(BGK.map(k=>[k,P.S[k]]));await aiHD(P,pre);setDims();bgC.key=null;
-        localAuto();Object.assign(S,keepBgS,{sharpen:0,denoise:0,hdr:0,clarity:0,contrast:Math.min(S.contrast,4),vibrance:3,smooth:S.smooth?20:0,grain:4});syncUI();req();commit('geo',{noSync:true});renderStrip();ok++}catch(e){console.error(e);err=String(e&&e.message||e)}}
+        P.ai=null;aiFinish(keepBgS);syncUI();req();commit('geo',{noSync:true});renderStrip();ok++}catch(e){console.error(e);err=String(e&&e.message||e)}}
     select(start);busy(null);$('#aiBtn').disabled=false;const nt=$('#aiNote');
     nt.textContent=ok?`AI HD done${SREP==='wasm'?' (this phone has no WebGPU, so a smaller size was used)':''}: ${cur.lastFaces?cur.lastFaces+' face(s) rebuilt with GPEN face restore, ':''}detail rebuilt with Real-ESRGAN, noise removed, upscaled to ${cur.iw}×${cur.ih}, plus a professional retouch. Hold compare to see the original; Undo restores it.`:'AI HD failed: '+err.slice(0,160)+' — try Quick instead.';nt.classList.add('on');return}
   if(cur&&engine==='cloud'){if(!($('#apiKey').value||'').trim()){engUI();return toast('Add your Gemini API key first (AI Studio → settings)')}
