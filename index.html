@@ -161,7 +161,7 @@ details.key summary{font-weight:700;cursor:pointer;min-height:28px}
 <section class="panel" id="panel">
   <div class="pane on" data-pane="ai">
     <button class="big" id="aiBtn"><svg viewBox="0 0 24 24"><path d="M12 2l2.2 6.3L20 10l-5.8 1.7L12 18l-2.2-6.3L4 10l5.8-1.7zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg><span id="aiLbl">AI Auto Enhance</span></button>
-    <div class="chips" id="engines"><button class="chip" data-e="hd">AI HD (free, on phone)</button><button class="chip" data-e="device">Quick</button><button class="chip" data-e="cloud">Gemini (paid)</button></div>
+    <div class="chips" id="engines"><button class="chip" data-e="hf">Free cloud AI (best)</button><button class="chip" data-e="hd">On-phone AI</button><button class="chip" data-e="device">Quick</button><button class="chip" data-e="cloud">Gemini (paid)</button></div>
     <p class="sm" id="engNote"></p>
     <div class="chips" id="styles"></div>
     <div class="note" id="aiNote"></div>
@@ -175,9 +175,9 @@ details.key summary{font-weight:700;cursor:pointer;min-height:28px}
     <div class="row"><label for="k-glow">Face glow (brighter, even skin)</label><output data-o="glow">0</output><input type="range" min="0" max="100" data-k="glow" id="k-glow"></div>
     <div class="row"><label for="k-smooth">Skin smoothing</label><output data-o="smooth">0</output><input type="range" min="0" max="100" data-k="smooth" id="k-smooth"></div>
     <p class="sm">Save renders at full camera resolution or Pro 2× (up to 50 MP) with every edit re-applied to the original pixels, as a high-quality camera-style JPEG.</p>
-    <button class="lnk" id="goUltra">Save in AI Ultra (up to 100 MP) →</button><br>
+    <button class="lnk" id="goUltra">Save in AI Ultra (up to 50 MP) →</button><br>
     <button class="lnk" id="resetAll">Reset all edits on this photo</button>
-    <p class="sm">App version 13</p>
+    <p class="sm">App version 14</p>
   </div>
   <div class="pane" data-pane="studio">
     <h2>Outfit</h2>
@@ -888,11 +888,11 @@ Rules: faces = tight boxes around every clearly visible human face (forehead to 
   S.smooth=cl(+v.smooth||0,0,80);S.glow=cl(+v.glow||0,0,20);S.grain=3;S.fade=0;if(S.bg==='none')S.depth=cl(+v.depth||0,0,40);S.filter=FIL.some(f=>f.id===v.filter)?v.filter:'none';S.fstr=cl(+v.filterStrength||60,0,100);
   cur.faces=(Array.isArray(v.faces)?v.faces:[]).filter(f=>f&&[f.x,f.y,f.w,f.h].every(n=>typeof n==='number'&&n>=0&&n<=1.2)&&f.w>.01&&f.h>.01).slice(0,8);
   return String(v.note||'Photo enhanced.')}
-let engine=ls.get('roop.engine2')||'hd';
+let engine=ls.get('roop.engine3')||'hf';
 function engUI(){$$('[data-e]').forEach(b=>b.classList.toggle('on',b.dataset.e===engine));const k=!!($('#apiKey').value||'').trim();
-  $('#engNote').innerHTML=engine==='cloud'?(k?'Uses Google Gemini 3 Pro Image — a full professional retouch at up to 4K. Billed to your Gemini key per photo. Undo brings the original back.':'Needs your Gemini API key — <a href="#" id="goKey">add it in AI Studio → settings</a>.'):engine==='hd'?'Runs three AI models on your phone: face detection + GPEN face restore (sharp, clean faces even in low light), Real-ESRGAN detail rebuild and 4× upscale, then a professional retouch with dehaze. Free; the AI (~125 MB) downloads once and stays on the phone.':'Instant tone, sharpness and skin fixes only — no AI detail rebuild.';
+  $('#engNote').innerHTML=engine==='cloud'?(k?'Uses Google Gemini 3 Pro Image — a full professional retouch at up to 4K. Billed to your Gemini key per photo. Undo brings the original back.':'Needs your Gemini API key — <a href="#" id="goKey">add it in AI Studio → settings</a>.'):engine==='hf'?'Sends the photo to the free CodeFormer AI on Hugging Face (big face-restore + Real-ESRGAN background models on a cloud GPU): blurry and hazy faces become sharp, noise is removed and resolution is doubled. Usually 20–90 s; when many people use it you may wait in a queue. Photos are processed on Hugging Face servers.':engine==='hd'?'Runs three AI models on your phone: face detection + GPEN face restore (sharp, clean faces even in low light), Real-ESRGAN detail rebuild and 4× upscale, then a professional retouch with dehaze. Free; the AI (~125 MB) downloads once and stays on the phone.':'Instant tone, sharpness and skin fixes only — no AI detail rebuild.';
   const g=$('#goKey');if(g)g.onclick=e=>{e.preventDefault();$('[data-t=studio]').click();$('#keyBox').open=true;$('#apiKey').focus()}}
-$('#engines').onclick=e=>{const b=e.target.closest('[data-e]');if(!b)return;engine=b.dataset.e;ls.set('roop.engine2',engine);engUI();prewarm()};
+$('#engines').onclick=e=>{const b=e.target.closest('[data-e]');if(!b)return;engine=b.dataset.e;ls.set('roop.engine3',engine);engUI();prewarm()};
 $('#apiKey').addEventListener('input',engUI);engUI();
 function retouchPrompt(){const sty={natural:'',glam:' Give it a polished editorial beauty finish while staying realistic.',bright:' Keep the overall mood bright and airy.',moody:' Give it a slightly deeper, cinematic tonal mood.'}[style]||'';
   return `Retouch this photograph exactly like a world-class professional photo retoucher working in Lightroom and Photoshop for a high-end client.
@@ -978,9 +978,30 @@ async function aiHD(P,pre){let src=P.file;if(P.ops.length){busy(pre+'Preparing�
 /* AI Ultra save: render the finished edit, then let the AI rebuild it at up to 100 MP */
 async function exportUltra(P,prog){const base=GPU?await exportGPU(P,1,prog):await exportFull(P,1,prog);await srSession();
   const tc=document.createElement('canvas'),tw=600;let tg=null;
-  const r=await srCore(base.blob,SREP==='webgpu'?6.25e6:1.2e6,100e6,'AI Ultra: rebuilding detail… ',(oc,y,h)=>{if(!tg){tc.width=tw;tc.height=Math.round(tw*base.h/base.w);tg=tc.getContext('2d')}tg.drawImage(oc,0,y*tc.height,tw,h*tc.height+1)});
+  const r=await srCore(base.blob,SREP==='webgpu'?3.2e6:1e6,52e6,'AI Ultra: rebuilding detail… ',(oc,y,h)=>{if(!tg){tc.width=tw;tc.height=Math.round(tw*base.h/base.w);tg=tc.getContext('2d')}tg.drawImage(oc,0,y*tc.height,tw,h*tc.height+1)},false);
   r.preview=await canvasBlob(tc,'image/jpeg',.85);return r}
-$('#aiBtn').onclick=async()=>{if(cur&&engine==='hd'){const start=photos.indexOf(cur),list=sync&&photos.length>1?photos.slice():[cur];$('#aiBtn').disabled=true;let ok=0,err='';
+
+/* ---------- Free cloud AI: CodeFormer Space on Hugging Face (face restore + Real-ESRGAN background, GPU) ---------- */
+let GC=null;
+async function cloudFree(P,pre){busy(pre+'Preparing photo…');
+  let src=P.file;if(P.ops.length){src=(GPU?await exportGPU(P,1,t=>busy(pre+t)):await exportFull(P,1,t=>busy(pre+t))).blob}
+  const im=await decodeImg(src),k=Math.min(1,2000/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);
+  const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(im,0,0,c.width,c.height);const up=await canvasBlob(c,'image/jpeg',.95);
+  if(!GC)GC=await import('./vendor/gradio-client.js');busy(pre+'Connecting to the free AI…');
+  const client=await GC.Client.connect('sczhou/CodeFormer'),factor=Math.max(im.naturalWidth,im.naturalHeight)>2600?1:2;
+  const job=client.submit('/inference',[GC.handle_file(new File([up],'photo.jpg',{type:'image/jpeg'})),true,true,true,factor,.7]);let out=null;
+  for await(const m of job){if(m.type==='status'){if(m.stage==='error')throw new Error(m.message||'The free AI returned an error');
+      busy(pre+(m.position!=null&&m.position>0?`Waiting in the free AI queue — position ${m.position+1}${m.eta?`, about ${Math.round(m.eta)}s`:''}…`:'Free cloud AI is restoring faces and detail…'))}
+    else if(m.type==='data'){out=m.data;break}}
+  const f=out&&out[0];if(!f||!f.url)throw new Error('No image came back from the free AI');
+  busy(pre+'Downloading the result…');const res=await (await fetch(f.url)).blob(),im2=await decodeImg(res);
+  P.bv=(P.bv||0)+1;P.file=res;P.ops=[];P.iw=im2.naturalWidth;P.ih=im2.naturalHeight;P.base=toBase(im2,P.iw,P.ih);P.w0=P.base.width;P.ref=copyID(P.base);P.faces=[];dropMask(P);P.thumb=thumbOf(P.base)}
+$('#aiBtn').onclick=async()=>{if(cur&&engine==='hf'){const start=photos.indexOf(cur),list=sync&&photos.length>1?photos.slice():[cur];$('#aiBtn').disabled=true;let ok=0,err='';
+    for(const [n,P] of list.entries()){const pre=list.length>1?`Photo ${n+1} of ${list.length}: `:'';select(photos.indexOf(P));try{const keepBgS=Object.fromEntries(BGK.map(k=>[k,P.S[k]]));await cloudFree(P,pre);setDims();bgC.key=null;
+        localAuto();Object.assign(S,keepBgS,{sharpen:0,denoise:0,hdr:0,clarity:0,smooth:S.smooth?14:0,contrast:Math.min(S.contrast,6),vibrance:3,grain:3});syncUI();req();commit('geo',{noSync:true});renderStrip();ok++}catch(e){console.error(e);err=String(e&&e.message||e)}}
+    select(start);busy(null);$('#aiBtn').disabled=false;const nt=$('#aiNote');
+    nt.textContent=ok?`Free cloud AI done: faces restored with CodeFormer, background detail rebuilt and resolution raised to ${cur.iw}×${cur.ih}, plus a light professional finish. Hold compare to see the original; Undo restores it.`:'Free cloud AI did not respond ('+err.slice(0,140)+'). It may be busy — try again in a minute, or use On-phone AI.';nt.classList.add('on');return}
+  if(cur&&engine==='hd'){const start=photos.indexOf(cur),list=sync&&photos.length>1?photos.slice():[cur];$('#aiBtn').disabled=true;let ok=0,err='';
     for(const [n,P] of list.entries()){const pre=list.length>1?`Photo ${n+1} of ${list.length}: `:'';select(photos.indexOf(P));try{const keepBgS=Object.fromEntries(BGK.map(k=>[k,P.S[k]]));await aiHD(P,pre);setDims();bgC.key=null;
         localAuto();Object.assign(S,keepBgS,{sharpen:0,denoise:0,hdr:0,clarity:0,contrast:Math.min(S.contrast,4),vibrance:3,smooth:S.smooth?20:0,grain:4});syncUI();req();commit('geo',{noSync:true});renderStrip();ok++}catch(e){console.error(e);err=String(e&&e.message||e)}}
     select(start);busy(null);$('#aiBtn').disabled=false;const nt=$('#aiNote');
@@ -1189,7 +1210,7 @@ const mp=(w,h)=>(w*h/1e6).toFixed(w*h<1e7?1:0);
 $('#goUltra')&&($('#goUltra').onclick=()=>$('#exp').click());
 $('#exp').onclick=()=>{if(!cur)return;const o=outDims(cur,1),u=outDims(cur,2),many=photos.length>1;
   box.innerHTML=`<h3>Save ${many?'photos':'photo'}</h3>`+
-   `<button class="big" id="sUltra">AI Ultra — up to 100 MP (slow, best detail)</button><button class="sec" id="sPro">Pro HD 2× — ${u.w}×${u.h} (${mp(u.w,u.h)} MP)</button>`+
+   `<button class="big" id="sUltra">AI Ultra — up to 50 MP (AI detail upscale)</button><button class="sec" id="sPro">Pro HD 2× — ${u.w}×${u.h} (${mp(u.w,u.h)} MP)</button>`+
    `<button class="sec" id="sOrig">Original size — ${o.w}×${o.h} (${mp(o.w,o.h)} MP)</button>`+
    (many?`<p class="sm" style="margin-top:14px">Which photos?</p><div class="chips" style="justify-content:center"><button class="chip on" id="wAll">All ${photos.length}</button><button class="chip" id="wOne">Just this one</button></div>`:'')+
    `<button class="sec" id="sCmp">Compare detail: Original vs AI Ultra (zoomed)</button><div id="cmpBox"></div><p class="sm">Every edit is re-applied to the original pixels and saved as a high-quality (Q96, 4:4:4) camera-style JPEG. Pro HD upscales 2× with detail sharpening (max 50 MP). Large photos take a little while.</p><button class="sec" id="sX">Cancel</button>`;

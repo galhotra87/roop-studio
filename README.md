@@ -19,3 +19,4 @@ Open https://galhotra87.github.io/roop-studio/ in Safari → Share → **Add to 
 - Streaming JPEG encoder adapted from [jpeg-js](https://github.com/jpeg-js/jpeg-js) (BSD-3-Clause)
 - AI HD: [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) realesr-general-x4v3 (BSD-3-Clause), converted to ONNX, run on the phone with [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT) using WebGPU
 - AI face restore: [GPEN](https://github.com/yangxy/GPEN) BFR-256 (non-commercial research licence — personal use) and YOLOv8-face detection, ONNX builds from the [FaceFusion assets](https://github.com/facefusion/facefusion-assets)
+- Free cloud AI: the public [CodeFormer](https://huggingface.co/spaces/sczhou/CodeFormer) Space on Hugging Face (S-Lab licence, non-commercial), called with [@gradio/client](https://www.npmjs.com/package/@gradio/client) (Apache-2.0)
