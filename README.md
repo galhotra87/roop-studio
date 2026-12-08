@@ -1,17 +1,18 @@
 # Roop Studio
 
-Facetune-style photo editor that runs fully in the browser (works as an iPhone home-screen app).
+Facetune-style photo editor that runs fully in the browser and installs on iPhone as a home-screen app.
 
-- Batch editing: pick many photos, "Sab par same edit" applies every edit to all
-- AI Auto Enhance, 14 filters, 13 adjustments
-- Retouch brushes: Smooth, Whiten, Heal, Reshape, Detail, Restore
-- Background change: on-device person cut-out + studio, travel, India, kids studio, festive and aesthetic scenes, or your own image; natural blend, depth blur, ground shadow, person size/position
-- Crop, rotate, flip, before/after compare, undo/redo
+- **Batch editing** — pick up to 30 photos; "Same edit on all" applies every edit to all of them
+- **AI Auto Enhance + HD** — noise reduction, HDR (local tone mapping), sharpness, clarity, skin smoothing; saved at full resolution, small photos upscaled to HD (up to 3000 px)
+- **Backdrop** — on-device person cut-out with AI auto-fit (size, position, depth blur, light/colour match, edge clean-up, ground shadow); studio, travel, India, kids studio, festive and aesthetic scenes, or your own image
+- **AI Studio** — outfit change, kids studio themes and photo-real scenes via Google Gemini image editing (your own API key)
+- Filters, adjustments, retouch brushes (smooth, whiten, heal, reshape, detail, restore), crop/rotate, pinch-zoom preview, before/after, undo/redo
 - Save straight to Photos via the iOS share sheet
 
 ## Install on iPhone
-Open the site in Safari → Share → **Add to Home Screen**.
+Open https://galhotra87.github.io/roop-studio/ in Safari → Share → **Add to Home Screen**.
 
 ## Credits
 - Background removal: [@imgly/background-removal](https://github.com/imgly/background-removal-js) (AGPL-3.0) with its small ISNet model, bundled in `vendor/` and `bg/`
 - Location photos: [Unsplash](https://unsplash.com) (Unsplash License), loaded at runtime
+- AI Studio: Google Gemini API, called directly from the browser with the user's key
