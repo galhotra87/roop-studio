@@ -373,7 +373,7 @@ function proc(s,o,w,h,P,B,fm,rx,ry,rw,rh,gy=0,gh=h,stp=1){
   const xe=rx+rw,ye=ry+rh;
   for(let y=ry;y<ye;y+=stp){const Y0=y+gy;for(let x=rx;x<xe;x+=stp){
     const i=(y*w+x)*4;let r=s[i],G=s[i+1],b=s[i+2];
-    if(sm>0){const q=skin(r,G,b)*(fm?fm(x,Y0):1);if(q>0){const dd=Math.abs(r-m[i])+Math.abs(G-m[i+1])+Math.abs(b-m[i+2]);const k=q*sm*Math.exp(-dd*dd/5000);r+=(m[i]-r)*k;G+=(m[i+1]-G)*k;b+=(m[i+2]-b)*k}}
+    if(sm>0&&f){const q=skin(r,G,b)*(fm?fm(x,Y0):1);if(q>0){const dd=Math.abs(r-m[i])+Math.abs(G-m[i+1])+Math.abs(b-m[i+2]),k=q*Math.min(1,sm*1.4)*Math.exp(-dd*dd/6500),kt=1-sm*.35;r+=(m[i]+(s[i]-f[i])*kt-r)*k;G+=(m[i+1]+(s[i+1]-f[i+1])*kt-G)*k;b+=(m[i+2]+(s[i+2]-f[i+2])*kt-b)*k}}
     if(P.glow>0){const q=skin(s[i],s[i+1],s[i+2])*(fm?fm(x,Y0):1);if(q>0){const add=q*P.glow/100*Math.max(0,215-(.299*r+.587*G+.114*b))*.16;r+=add;G+=add;b+=add}}
     if(dn>0){const Y=.299*r+.587*G+.114*b,Yf=.299*f[i]+.587*f[i+1]+.114*f[i+2],Ym=.299*m[i]+.587*m[i+1]+.114*m[i+2],k=dn*.9;
       const cr=(r-Y)+((m[i]-Ym)-(r-Y))*k,cg=(G-Y)+((m[i+1]-Ym)-(G-Y))*k,cb=(b-Y)+((m[i+2]-Ym)-(b-Y))*k;
@@ -382,7 +382,7 @@ function proc(s,o,w,h,P,B,fm,rx,ry,rw,rh,gy=0,gh=h,stp=1){
       if(shp>0){const Ys=.299*s[i]+.587*s[i+1]+.114*s[i+2],Yf=.299*f[i]+.587*f[i+1]+.114*f[i+2],Ym=.299*m[i]+.587*m[i+1]+.114*m[i+2];let d=Ys-Yf;
         if(d>gate)dY+=shp*1.05*(d-gate);else if(d<-gate)dY+=shp*1.05*(d+gate);dY+=shp*.3*(Ys-Ym)*sk}
       if(cla>0){const Ym=.299*m[i]+.587*m[i+1]+.114*m[i+2],L=Y/255,mw=Math.max(0,1-Math.abs(L-.5)*1.6);dY+=cla*.8*(Y-Ym)*mw*sk}
-      if(hdr>0){const Yl=.299*l[i]+.587*l[i+1]+.114*l[i+2];const lift=Yl<120?(120-Yl)*.55:(120-Yl)*.3;dY+=hdr*((Y-Yl)*.32*sk+lift)}
+      if(hdr>0){const Yl=.299*l[i]+.587*l[i+1]+.114*l[i+2];const lift=Yl<70?(70-Yl)*.18:Yl>200?(200-Yl)*.25:0;dY+=hdr*((Y-Yl)*.4*(.5+.5*sk)+lift)}
       r+=dY;G+=dY;b+=dY}
     r=r*ex+br;G=G*ex+br;b=b*ex+br;
     let L=(.299*r+.587*G+.114*b)/255;L=L<0?0:L>1?1:L;
@@ -410,7 +410,7 @@ function getB(img,need,cachedOnly){let o=blurs.get(img);if(!o){o={};blurs.set(im
   if(need.m&&!o.m)o.m=blurArr(new Uint8ClampedArray(img.data),img.width,img.height,Math.max(2,Math.round(M/220)),4,2);
   if(need.l&&!o.l)o.l=blurArr(new Uint8ClampedArray(img.data),img.width,img.height,Math.max(6,Math.round(M/32)),4,3);
   return o}
-const needOf=P=>({f:P.denoise>0||P.sharpen>0,m:P.smooth>0||P.denoise>0||P.sharpen>0||P.clarity>0,l:P.hdr>0});
+const needOf=P=>({f:P.denoise>0||P.sharpen>0||P.smooth>0,m:P.smooth>0||P.denoise>0||P.sharpen>0||P.clarity>0,l:P.hdr>0});
 
 /* ---------- GPU (WebGL2) engine: instant preview + tiled full-res export ---------- */
 const GPU=(()=>{try{
@@ -450,13 +450,13 @@ void main(){vec2 ls=uFlip==1?vec2(gl_FragCoord.x,uTS.y-gl_FragCoord.y):vec2(gl_F
  vec2 g=vec2(ls.x,ls.y+uA0),tu=ls/uTS,gu=g/uFull;vec3 s=texture(tS,tu).rgb*255.;
  if(uRaw==1){o=vec4(s/255.,1.);return;}
  vec3 c=s,f=texture(tF,tu).rgb*255.,m=texture(tM,gu).rgb*255.,l=texture(tL,gu).rgb*255.;float fm=uNF>0?face(g):1.;
- if(uSm>0.){float q=sk(s)*fm;if(q>0.){float dd=abs(s.r-m.r)+abs(s.g-m.g)+abs(s.b-m.b);c+=(m-c)*(q*uSm*exp(-dd*dd/5000.));}}
+ if(uSm>0.){float q=sk(s)*fm;if(q>0.){float dd=abs(s.r-m.r)+abs(s.g-m.g)+abs(s.b-m.b);float w=q*min(1.,uSm*1.4)*exp(-dd*dd/6500.);vec3 tgt=m+(s-f)*(1.-uSm*.35);c+=(tgt-c)*w;}}
  if(uGlow>0.){float q=sk(s)*fm;c+=q*uGlow*max(0.,215.-lum(c))*.16;}
  if(uDn>0.){float Y=lum(c),Yf=lum(f),Ym=lum(m),k=uDn*.9;vec3 ch=(c-Y)+((m-Ym)-(c-Y))*k;float d=Y-Yf;float Y2=Y-d*min(.85,uDn*.9)*exp(-d*d/uSig2);c=Y2+ch;}
  if(uShp>0.||uCla>0.||uHdr>0.){float Y=lum(c),skn=1.-(uSm>0.?sk(s)*fm*min(1.,uSm*1.6)*.75:0.),dY=0.;
   if(uShp>0.){float Ys=lum(s),Yf=lum(f),Ym=lum(m),d=Ys-Yf;if(d>uGate)dY+=uShp*1.05*(d-uGate);else if(d<-uGate)dY+=uShp*1.05*(d+uGate);dY+=uShp*.3*(Ys-Ym)*skn;}
   if(uCla>0.){float Ym=lum(m),Lc=Y/255.,mw=max(0.,1.-abs(Lc-.5)*1.6);dY+=uCla*.8*(Y-Ym)*mw*skn;}
-  if(uHdr>0.){float Yl=lum(l),lift=Yl<120.?(120.-Yl)*.55:(120.-Yl)*.3;dY+=uHdr*((Y-Yl)*.32*skn+lift);}
+  if(uHdr>0.){float Yl=lum(l),lift=Yl<70.?(70.-Yl)*.18:Yl>200.?(200.-Yl)*.25:0.;dY+=uHdr*((Y-Yl)*.4*mix(.5,1.,skn)+lift);}
   c+=dY;}
  c=c*uEx+uBr;float Lq=clamp(lum(c)/255.,0.,1.);
  c+=uSd*(1.-Lq)*(1.-Lq)*90.+uHl*Lq*Lq*90.;c=(c-128.)*uCf+128.;c.r+=uWarm;c.b-=uWarm;c.g-=uTint;c+=uSt*(1.-Lq)+uHt*Lq;
@@ -855,24 +855,29 @@ function stats(){const n=320,c=document.createElement('canvas'),k=n/Math.max(W,H
   return{mr:r/N,mg:gg/N,mb:b/N,p2:pc(.02),p50:pc(.5),p98:pc(.98),skin:sk/N,noise:nn?nz/nn:0}}
 const cl=(v,a,b)=>Math.max(a,Math.min(b,Math.round(v)));
 const keepBg=()=>Object.fromEntries(BGK.map(k=>[k,S[k]]));
-function hdPreset(t){const dn=cl((t.noise-2)*9+22,15,60);return{denoise:dn,hdr:style==='moody'?45:style==='bright'?25:30,sharpen:cl(30+dn*.25,30,55),clarity:style==='glam'?15:22}}
-function localAuto(){const t=stats();S=cur.S={...DEF,...keepBg(),filter:S.filter,fstr:S.fstr,...hdPreset(t)};
-  S.exposure=cl((.48-t.p50)*110,-35,40);S.contrast=cl((.86-(t.p98-t.p2))*45,-10,22);S.shadows=t.p2<.06?14:4;S.highlights=t.p98>.97?-16:0;
-  S.warmth=cl((t.mb-t.mr)*.25+2,-20,15);S.vibrance=6;S.saturation=0;S.grain=5;S.smooth=t.skin>.03?26:0;S.glow=t.skin>.02?35:0;S.shadows+=8;
-  if(style==='glam'){S.smooth=t.skin>.03?45:0;S.vignette=14;S.contrast+=6}if(style==='bright'){S.exposure+=12;S.shadows+=10;S.fade=6}if(style==='moody'){S.exposure-=8;S.contrast+=10;S.vignette=28;S.saturation-=10}
-  cur.faces=[];return'Enhanced on device: noise cleaned, HDR detail, sharpness, light and skin.'}
+function hdPreset(t){const dn=cl((t.noise-2)*6+15,10,40);return{denoise:dn,hdr:style==='moody'?35:style==='bright'?15:22,sharpen:cl(38+dn*.2,38,50),clarity:style==='glam'?10:18}}
+/* professional retouch: keep exposure, add depth/contrast, protect highlights, frequency-separation skin, crisp eyes & hair */
+function localAuto(){const t=stats();S=cur.S={...DEF,...keepBg(),filter:S.filter,fstr:S.fstr,...hdPreset(t)};const people=t.skin>.02;
+  S.exposure=t.p50<.3?cl((.36-t.p50)*90,0,18):t.p50>.68?cl((.6-t.p50)*90,-15,0):0;
+  S.contrast=cl(10+(.85-(t.p98-t.p2))*30,8,22);S.highlights=t.p98>.95?-14:-6;S.shadows=t.p2>.08?-6:0;
+  S.warmth=cl((t.mb-t.mr)*.12,-8,8);S.vibrance=10;S.saturation=2;S.grain=3;S.glow=0;S.depth=0;
+  S.smooth=people?30:0;
+  if(style==='glam'){S.smooth=people?48:0;S.glow=people?12:0;S.vignette=10;S.contrast+=4}
+  if(style==='bright'){S.exposure+=8;S.contrast-=4;S.highlights-=6}
+  if(style==='moody'){S.exposure-=6;S.contrast+=8;S.vignette=22;S.saturation-=8}
+  cur.faces=[];return'Professional retouch: richer contrast, protected highlights, smooth skin with real texture, sharper eyes and hair.'}
 function smallBlob(){const k=Math.min(1,768/Math.max(W,H)),c=document.createElement('canvas');c.width=Math.round(W*k);c.height=Math.round(H*k);c.getContext('2d').drawImage(idCanvas(cur.base),0,0,c.width,c.height);return new Promise(r=>c.toBlob(r,'image/jpeg',.85))}
 async function cloudAuto(sample){const img=await smallBlob(),t=stats();
   const prompt=`You are an expert photo retoucher doing a one-tap "auto enhance" like the Facetune app. Look at the attached photo and decide edits. Requested style: ${style} (natural = subtle true-to-life; glam = polished beauty look, more smoothing and glow; bright = airy, lifted exposure and shadows; moody = deeper, contrasty, cinematic).
 Measured stats (0-1): median luminance ${t.p50.toFixed(2)}, 2nd pct ${t.p2.toFixed(2)}, 98th pct ${t.p98.toFixed(2)}; mean RGB ${t.mr|0},${t.mg|0},${t.mb|0}; sensor noise index ${t.noise.toFixed(1)} (2 = clean, 6+ = noisy).
 Return ONLY a JSON object:
 {"faces":[{"x":0,"y":0,"w":0,"h":0}],"adjust":{"exposure":0,"brightness":0,"contrast":0,"highlights":0,"shadows":0,"warmth":0,"tint":0,"saturation":0,"vibrance":0,"vignette":0,"fade":0},"hd":{"hdr":35,"denoise":30,"sharpen":35,"clarity":20},"smooth":0,"glow":0,"depth":0,"filter":"none","filterStrength":60,"note":""}
-Rules: faces = tight boxes around every clearly visible human face (forehead to chin), normalised 0-1 to image width/height, x,y = top-left; empty array if none. adjust values range -100..100 (vignette, fade 0..100); keep them modest (mostly within ±35) and fix problems: exposure, colour casts (warmth: + is warmer, tint: + is magenta), flat contrast, dark shadows. hd values 0..100: hdr = local tone mapping (25-55 typical), denoise from the noise index (15-70), sharpen 30-60, clarity 10-30. smooth = skin smoothing 0..80: 0 if no faces; natural 18-30; glam 40-55. glow = face/skin brightening 0..60 (25-40 for most portraits, 0 if no people). depth = artificial background blur 0..40; keep 0 unless it is a single close-up headshot with a distracting background (then 15-25) — never for group, couple, full-body or indoor scene photos. filter = one of ${FIL.map(f=>f.id).join(', ')}; use "none" unless a filter clearly suits the style. note = one short friendly English sentence saying what you improved.`;
+Rules: faces = tight boxes around every clearly visible human face (forehead to chin), normalised 0-1 to image width/height, x,y = top-left; empty array if none. adjust values range -100..100 (vignette, fade 0..100). Edit like a top professional retoucher: never wash the photo out or flatten it — keep exposure unless clearly wrong (|exposure| ≤ 15), ADD contrast (+8..+22), protect highlights (highlights -5..-15), keep blacks deep (shadows -8..0), subtle vibrance (+5..+12), fade 0, correct colour casts only gently (warmth/tint within ±8). hd values 0..100: hdr = local detail (15-30), denoise from the noise index (10-40, low to keep detail), sharpen 38-50, clarity 12-22. smooth = frequency-separation skin retouch that removes wrinkles and blotches but keeps pores, 0..80: 0 if no faces; natural 28-36; glam 45-55. glow = face brightening 0..20 (usually 0; only if faces are clearly underexposed). depth = artificial background blur 0..40; keep 0 unless it is a single close-up headshot with a distracting background (then 15-25) — never for group, couple, full-body or indoor scene photos. filter = one of ${FIL.map(f=>f.id).join(', ')}; use "none" unless a filter clearly suits the style. note = one short friendly English sentence saying what you improved.`;
   const v=await sample.json(prompt,{images:[img],modelTier:'default'});
   const A=(v&&v.adjust)||{},Hd=(v&&v.hd)||{};S=cur.S={...DEF,...keepBg(),...hdPreset(t)};
   ADJ.forEach(([k,,a,b])=>{if(typeof A[k]==='number')S[k]=cl(A[k],a,b)});
   ['hdr','denoise','sharpen','clarity'].forEach(k=>{if(typeof Hd[k]==='number')S[k]=cl(Hd[k],0,100)});
-  S.smooth=cl(+v.smooth||0,0,80);S.glow=cl(+v.glow||0,0,60);S.grain=5;if(S.bg==='none')S.depth=cl(+v.depth||0,0,40);S.filter=FIL.some(f=>f.id===v.filter)?v.filter:'none';S.fstr=cl(+v.filterStrength||60,0,100);
+  S.smooth=cl(+v.smooth||0,0,80);S.glow=cl(+v.glow||0,0,20);S.grain=3;S.fade=0;if(S.bg==='none')S.depth=cl(+v.depth||0,0,40);S.filter=FIL.some(f=>f.id===v.filter)?v.filter:'none';S.fstr=cl(+v.filterStrength||60,0,100);
   cur.faces=(Array.isArray(v.faces)?v.faces:[]).filter(f=>f&&[f.x,f.y,f.w,f.h].every(n=>typeof n==='number'&&n>=0&&n<=1.2)&&f.w>.01&&f.h>.01).slice(0,8);
   return String(v.note||'Photo enhanced.')}
 $('#aiBtn').onclick=async()=>{if(!cur)return toast('Choose a photo first');const btn=$('#aiBtn'),start=photos.indexOf(cur);

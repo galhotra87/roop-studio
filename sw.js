@@ -1,4 +1,4 @@
-const V='roop-v7';
+const V='roop-v8';
 const SHELL=['./','./index.html','./manifest.json','./vendor/bgremove.js','./vendor/jpegstream.js','./icons/icon-192.png','./icons/icon-180.png'];
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(V).then(c=>c.addAll(SHELL)).catch(()=>{}))});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==V).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
