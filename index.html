@@ -168,8 +168,9 @@ details.key summary{font-weight:700;cursor:pointer;min-height:28px}
     <div class="row"><label for="k-denoise">Noise reduction</label><output data-o="denoise">0</output><input type="range" min="0" max="100" data-k="denoise" id="k-denoise"></div>
     <div class="row"><label for="k-sharpen">Sharpness</label><output data-o="sharpen">0</output><input type="range" min="0" max="100" data-k="sharpen" id="k-sharpen"></div>
     <div class="row"><label for="k-clarity">Clarity</label><output data-o="clarity">0</output><input type="range" min="0" max="100" data-k="clarity" id="k-clarity"></div>
+    <div class="row"><label for="k-depth">Pro portrait depth (DSLR background blur)</label><output data-o="depth">0</output><input type="range" min="0" max="100" data-k="depth" id="k-depth"></div>
     <div class="row"><label for="k-smooth">Skin smoothing</label><output data-o="smooth">0</output><input type="range" min="0" max="100" data-k="smooth" id="k-smooth"></div>
-    <p class="sm">Saved photos are full resolution; smaller photos are upscaled to HD (up to 3000 px) with detail sharpening.</p>
+    <p class="sm">Save renders at full camera resolution or Pro 2× (up to 50 MP) with every edit re-applied to the original pixels, as a high-quality camera-style JPEG.</p>
     <button class="lnk" id="resetAll">Reset all edits on this photo</button>
   </div>
   <div class="pane" data-pane="studio">
@@ -260,9 +261,9 @@ const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const app=$('#app'),stage=$('#stage'),cv=$('#cv'),cx=cv.getContext('2d',{willReadFrequently:true}),curEl=$('#cur');
 const use=n=>{try{return window.claude&&window.claude.use?Promise.resolve(window.claude.use(n)).catch(()=>null):Promise.resolve(null)}catch(e){return Promise.resolve(null)}};
 const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
-const MAX=1600,MAXP=30,EXPORT_MAX=3000;
+const MAX=1600,MAXP=30;
 const BGK=['bg','bgBlur','blend','pScale','pX','pY','shadow','autofit'];
-const DEF={exposure:0,brightness:0,contrast:0,highlights:0,shadows:0,warmth:0,tint:0,saturation:0,vibrance:0,sharpen:0,vignette:0,grain:0,fade:0,smooth:0,hdr:0,denoise:0,clarity:0,filter:'none',fstr:100,bg:'none',bgBlur:0,blend:50,pScale:100,pX:0,pY:0,shadow:1,autofit:1};
+const DEF={exposure:0,brightness:0,contrast:0,highlights:0,shadows:0,warmth:0,tint:0,saturation:0,vibrance:0,sharpen:0,vignette:0,grain:0,fade:0,smooth:0,hdr:0,denoise:0,clarity:0,depth:0,filter:'none',fstr:100,bg:'none',bgBlur:0,blend:50,pScale:100,pX:0,pY:0,shadow:1,autofit:1};
 const ADJ=[['exposure','Exposure',-100,100],['brightness','Brightness',-100,100],['contrast','Contrast',-100,100],['highlights','Highlights',-100,100],['shadows','Shadows',-100,100],['warmth','Warmth',-100,100],['tint','Tint',-100,100],['saturation','Saturation',-100,100],['vibrance','Vibrance',-100,100],['vignette','Vignette',0,100],['fade','Fade',0,100],['grain','Grain',0,100]];
 const FIL=[
  {id:'none',n:'Original',p:{}},{id:'glow',n:'Glow',p:{exp:8,con:-6,sat:8,warm:10,fade:6,hl:[12,5,0]}},
@@ -356,7 +357,7 @@ function faceFn(w,h){
   const F=cur.faces.map(f=>({cx:(f.x+f.w/2)*w,cy:(f.y+f.h/2)*h,rx:f.w*w*.75,ry:f.h*h*.8}));
   return (x,y)=>{let m=0;for(const f of F){const dx=(x-f.cx)/f.rx,dy=(y-f.cy)/f.ry,e=dx*dx+dy*dy;const v=e<.6?1:e>1?0:(1-e)/.4;if(v>m)m=v}return m};
 }
-function proc(s,o,w,h,P,B,fm,rx,ry,rw,rh){
+function proc(s,o,w,h,P,B,fm,rx,ry,rw,rh,gy=0,gh=h){
   const F=(FIL.find(f=>f.id===P.filter)||FIL[0]).p,fs=P.fstr/100,g=k=>(F[k]||0)*fs;
   const ex=Math.pow(2,(P.exposure+g('exp'))/100*1.2),br=(P.brightness+g('br'))*.6;
   const c=Math.max(-250,Math.min(250,(P.contrast+g('con'))*1.28)),cf=(259*(c+255))/(255*(259-c));
@@ -367,14 +368,14 @@ function proc(s,o,w,h,P,B,fm,rx,ry,rw,rh){
   const f=B&&B.f,m=B&&B.m,l=B&&B.l;
   const sm=m?P.smooth/100:0,dn=f&&m?P.denoise/100:0,shp=f&&m?P.sharpen/100:0,cla=m?P.clarity/100:0,hdr=l?P.hdr/100:0;
   const sig2=2*Math.pow(3+dn*16,2),gate=1.5+dn*8,enh=shp>0||cla>0||hdr>0;
-  const mx=w/2,my=h/2,md=Math.hypot(mx,my);
-  for(let y=ry;y<ry+rh;y++){for(let x=rx;x<rx+rw;x++){
+  const mx=w/2,my=gh/2,md=Math.hypot(mx,my);
+  for(let y=ry;y<ry+rh;y++){const Y0=y+gy;for(let x=rx;x<rx+rw;x++){
     const i=(y*w+x)*4;let r=s[i],G=s[i+1],b=s[i+2];
-    if(sm>0){const q=skin(r,G,b)*(fm?fm(x,y):1);if(q>0){const dd=Math.abs(r-m[i])+Math.abs(G-m[i+1])+Math.abs(b-m[i+2]);const k=q*sm*Math.exp(-dd*dd/5000);r+=(m[i]-r)*k;G+=(m[i+1]-G)*k;b+=(m[i+2]-b)*k}}
+    if(sm>0){const q=skin(r,G,b)*(fm?fm(x,Y0):1);if(q>0){const dd=Math.abs(r-m[i])+Math.abs(G-m[i+1])+Math.abs(b-m[i+2]);const k=q*sm*Math.exp(-dd*dd/5000);r+=(m[i]-r)*k;G+=(m[i+1]-G)*k;b+=(m[i+2]-b)*k}}
     if(dn>0){const Y=.299*r+.587*G+.114*b,Yf=.299*f[i]+.587*f[i+1]+.114*f[i+2],Ym=.299*m[i]+.587*m[i+1]+.114*m[i+2],k=dn*.9;
       const cr=(r-Y)+((m[i]-Ym)-(r-Y))*k,cg=(G-Y)+((m[i+1]-Ym)-(G-Y))*k,cb=(b-Y)+((m[i+2]-Ym)-(b-Y))*k;
-      const d=Y-Yf,Y2=Y-d*Math.min(1,dn*1.3)*Math.exp(-d*d/sig2);r=Y2+cr;G=Y2+cg;b=Y2+cb}
-    if(enh){const Y=.299*r+.587*G+.114*b,sk=1-(sm>0?skin(s[i],s[i+1],s[i+2])*(fm?fm(x,y):1)*Math.min(1,sm*1.6)*.75:0);let dY=0;
+      const d=Y-Yf,Y2=Y-d*Math.min(.85,dn*.9)*Math.exp(-d*d/sig2);r=Y2+cr;G=Y2+cg;b=Y2+cb}
+    if(enh){const Y=.299*r+.587*G+.114*b,sk=1-(sm>0?skin(s[i],s[i+1],s[i+2])*(fm?fm(x,Y0):1)*Math.min(1,sm*1.6)*.75:0);let dY=0;
       if(shp>0){const Ys=.299*s[i]+.587*s[i+1]+.114*s[i+2],Yf=.299*f[i]+.587*f[i+1]+.114*f[i+2],Ym=.299*m[i]+.587*m[i+1]+.114*m[i+2];let d=Ys-Yf;
         if(d>gate)dY+=shp*1.05*(d-gate);else if(d<-gate)dY+=shp*1.05*(d+gate);dY+=shp*.3*(Ys-Ym)*sk}
       if(cla>0){const Ym=.299*m[i]+.587*m[i+1]+.114*m[i+2],L=Y/255,mw=Math.max(0,1-Math.abs(L-.5)*1.6);dY+=cla*.8*(Y-Ym)*mw*sk}
@@ -392,14 +393,14 @@ function proc(s,o,w,h,P,B,fm,rx,ry,rw,rh){
     if(mono){lum=.299*r+.587*G+.114*b;r+=(lum-r)*mono;G+=(lum-G)*mono;b+=(lum-b)*mono}
     if(sep){lum=.299*r+.587*G+.114*b;r+=(lum*1.07+20-r)*sep;G+=(lum*.95+10-G)*sep;b+=(lum*.78-b)*sep}
     if(fade){r=r*(1-fade*.18)+fade*38;G=G*(1-fade*.18)+fade*38;b=b*(1-fade*.18)+fade*40}
-    if(vig){const dx=x-mx,dy=y-my,dd=Math.sqrt(dx*dx+dy*dy)/md,v=Math.max(0,1-vig*Math.max(0,dd-.35)*1.4);r*=v;G*=v;b*=v}
-    if(grain){const t=Math.sin(x*12.9898+y*78.233)*43758.5453,n=(t-Math.floor(t)-.5)*grain;r+=n;G+=n;b+=n}
+    if(vig){const dx=x-mx,dy=Y0-my,dd=Math.sqrt(dx*dx+dy*dy)/md,v=Math.max(0,1-vig*Math.max(0,dd-.35)*1.4);r*=v;G*=v;b*=v}
+    if(grain){const t=Math.sin(x*12.9898+Y0*78.233)*43758.5453,n=(t-Math.floor(t)-.5)*grain;r+=n;G+=n;b+=n}
     o[i]=r;o[i+1]=G;o[i+2]=b;o[i+3]=255;
   }}
 }
 function boxH(a,t,w,h,r,ch){const n=2*r+1;for(let y=0;y<h;y++){const ro=y*w*ch;for(let c=0;c<Math.min(ch,3);c++){let acc=0;for(let k=-r;k<=r;k++)acc+=a[ro+Math.min(w-1,Math.max(0,k))*ch+c];for(let x=0;x<w;x++){t[ro+x*ch+c]=acc/n;acc+=a[ro+Math.min(w-1,x+r+1)*ch+c]-a[ro+Math.max(0,x-r)*ch+c]}}}}
 function boxV(a,t,w,h,r,ch){const n=2*r+1;for(let x=0;x<w;x++){for(let c=0;c<Math.min(ch,3);c++){let acc=0;for(let k=-r;k<=r;k++)acc+=a[(Math.min(h-1,Math.max(0,k))*w+x)*ch+c];for(let y=0;y<h;y++){t[(y*w+x)*ch+c]=acc/n;acc+=a[(Math.min(h-1,y+r+1)*w+x)*ch+c]-a[(Math.max(0,y-r)*w+x)*ch+c]}}}}
-function blurArr(a,w,h,r,ch=4,passes=2){if(r<1)return a;const t=new Uint8ClampedArray(a.length);t.set(a);for(let p=0;p<passes;p++){boxH(a,t,w,h,r,ch);boxV(t,a,w,h,r,ch)}return a}
+function blurArr(a,w,h,r,ch=4,passes=2){if(r<1)return a;const t=new a.constructor(a.length);t.set(a);for(let p=0;p<passes;p++){boxH(a,t,w,h,r,ch);boxV(t,a,w,h,r,ch)}return a}
 function getB(img,need,cachedOnly){let o=blurs.get(img);if(!o){o={};blurs.set(img,o)}if(cachedOnly)return o;const M=Math.max(img.width,img.height);
   if(need.f&&!o.f)o.f=blurArr(new Uint8ClampedArray(img.data),img.width,img.height,Math.max(1,Math.round(M/1000)),4,2);
   if(need.m&&!o.m)o.m=blurArr(new Uint8ClampedArray(img.data),img.width,img.height,Math.max(2,Math.round(M/220)),4,2);
@@ -425,11 +426,15 @@ function drawProc(d,g,w,h){const a=d.a,R=rng(7),m=Math.max(w,h);
     for(let i=0;i<420;i++){const x=R()*w,y=R()*h,r=R()<.95?m*.0012:m*.004;g.globalAlpha=.4+R()*.6;g.fillStyle=R()<.8?'#fff':'#ffe9a8';g.beginPath();g.arc(x,y,r,0,7);g.fill()}
     g.globalAlpha=1;return{noise:2,blur:0}}
   return{noise:0,blur:0}}
+const ebg=()=>S.bg!=='none'?S.bg:(S.depth>0?'blur':'none');
 const isFlat=d=>['studio','sky','stars','bokeh'].includes(d.k);
 let bgC={key:null,data:null,mean:null,edge:null};
-function getBg(){const d=BGS.find(b=>b.id===S.bg);if(!d||d.k==='none')return null;const key=d.id+'|'+W+'x'+H+'|'+S.bgBlur+(d.k==='blur'?'|'+cur.hi+cur.id:'');if(bgC.key===key)return bgC;
+function getBg(){const d=BGS.find(b=>b.id===ebg());if(!d||d.k==='none')return null;const amt=S.bg==='blur'?S.bgBlur:S.depth;const key=d.id+'|'+W+'x'+H+'|'+S.bgBlur+(d.k==='blur'?'|'+amt+'|'+cur.hi+cur.id+(cur.mask?cur.mask.length:0):'');if(bgC.key===key)return bgC;
   let data;const extra=S.bgBlur/100;
-  if(d.k==='blur'){data=new Uint8ClampedArray(cur.base.data);blurArr(data,W,H,Math.round(Math.max(W,H)/90*(1+extra*2)),4,3)}
+  if(d.k==='blur'){const A=cur.mask,src=cur.base.data,n=W*H,pf=new Float32Array(n*4),wt=new Float32Array(n);
+    for(let i=0;i<n;i++){const w=A?(255-A[i])/255:1;wt[i]=w;pf[i*4]=src[i*4]*w;pf[i*4+1]=src[i*4+1]*w;pf[i*4+2]=src[i*4+2]*w}
+    const R=Math.max(3,Math.round(Math.max(W,H)/110*(.4+amt/45)));blurArr(pf,W,H,R,4,3);blurArr(wt,W,H,R,1,3);data=new Uint8ClampedArray(n*4);
+    for(let i=0;i<n;i++){const w=wt[i];if(w>.004){data[i*4]=pf[i*4]/w;data[i*4+1]=pf[i*4+1]/w;data[i*4+2]=pf[i*4+2]/w}else{data[i*4]=src[i*4];data[i*4+1]=src[i*4+1];data[i*4+2]=src[i*4+2]}}}
   else{let im=null;if(d.u){im=imgs[d.u];if(!im){if(!replaying)loadImg(d.u).then(()=>{compFull=true;req()},()=>toast('That background could not load — check your internet'));return null}}else if(d.k==='img')im=d.img;
     const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d',{willReadFrequently:true});let post={noise:0,blur:0};
     if(im){const sc=Math.max(W/im.naturalWidth,H/im.naturalHeight),dw=im.naturalWidth*sc,dh=im.naturalHeight*sc;g.imageSmoothingQuality='high';g.drawImage(im,(W-dw)/2,(H-dh)/2,dw,dh)}else post=drawProc(d,g,W,H);
@@ -458,10 +463,10 @@ function ensureMask(P){if(P.maskP)return P.maskP;P.maskState='busy';
   .finally(()=>{if(P===cur){busy(null);compFull=true;req()}});
   return P.maskP}
 function dropMask(P){P.mask=null;P.maskP=null;P.maskState='none';P.pm=null}
-function bgActive(){return cur&&S.bg!=='none'&&cur.maskState==='ok'&&cur.mask&&cur.mask.length===W*H}
+function bgActive(){return cur&&ebg()!=='none'&&cur.maskState==='ok'&&cur.mask&&cur.mask.length===W*H}
 function pMean(){const A=cur.mask,B=cur.base.data,m=[0,0,0],o=[0,0,0];let n=0,k=0;for(let i=0;i<A.length;i+=23){if(A[i]>200){m[0]+=B[i*4];m[1]+=B[i*4+1];m[2]+=B[i*4+2];n++}else if(A[i]<20){o[0]+=B[i*4];o[1]+=B[i*4+1];o[2]+=B[i*4+2];k++}}
   cur.bo=k?o.map(v=>v/k):null;return n?m.map(v=>v/n):[128,128,128]}
-function xf(){if(!bgActive())return null;const b=cur.mbox;return{s:S.pScale/100,ax:(b.x0+b.x1)/2,ay:b.y1,ox:S.pX/100*W,oy:S.pY/100*H}}
+function xf(){if(!bgActive())return null;const b=cur.mbox,on=S.bg!=='none';return{s:on?S.pScale/100:1,ax:(b.x0+b.x1)/2,ay:b.y1,ox:on?S.pX/100*W:0,oy:on?S.pY/100*H:0}}
 function autoFit(){const d=BGS.find(b=>b.id===S.bg),bg=getBg();if(!d||!bg)return false;const b=cur.mbox,flat=isFlat(d),bottom=b.y1>=H*.95,ax=(b.x0+b.x1)/2;
   if(!cur.pm)cur.pm=pMean();const lp=.3*cur.pm[0]+.59*cur.pm[1]+.11*cur.pm[2],lb=.3*bg.mean[0]+.59*bg.mean[1]+.11*bg.mean[2];
   let s=1,tx=W/2,py=0,blur=0,shadow=0;
@@ -474,10 +479,10 @@ function autoFit(){const d=BGS.find(b=>b.id===S.bg),bg=getBg();if(!d||!bg)return
   cur.fitDone=true;bgC.key=null;return true}
 function buildComp(rx,ry,rw,rh){const bg=getBg();if(!bg)return false;
   if(!comp||comp.width!==W||comp.height!==H)comp=new ImageData(W,H);
-  const B=cur.base.data,A=cur.mask,C=comp.data,G=bg.data,T=xf(),k=S.blend/100,b=cur.mbox;
+  const B=cur.base.data,A=cur.mask,C=comp.data,G=bg.data,T=xf(),k=S.bg==='none'?0:S.blend/100,b=cur.mbox,dk=(BGS.find(q=>q.id===ebg())||{}).k;
   if(!cur.pm||rw*rh===W*H)cur.pm=pMean();
   const gn=[0,1,2].map(c=>Math.max(.8,Math.min(1.25,1+(bg.mean[c]/Math.max(20,cur.pm[c])-1)*k*.4)));
-  const bo=cur.bo,sh=S.shadow&&b.y1<H*.97,scx=T.ax+T.ox,scy=T.ay+T.oy,srx=Math.max(12,(b.x1-b.x0)*T.s*.45),sry=srx*.14,lw=k*.5;
+  const bo=cur.bo,sh=S.shadow&&S.bg!=='none'&&dk!=='blur'&&b.y1<H*.97,scx=T.ax+T.ox,scy=T.ay+T.oy,srx=Math.max(12,(b.x1-b.x0)*T.s*.45),sry=srx*.14,lw=k*.5;
   for(let y=ry;y<ry+rh;y++)for(let x=rx;x<rx+rw;x++){const i=(y*W+x)*4;let br=G[i],bgg=G[i+1],bb=G[i+2];
     if(sh){const ex=(x-scx)/srx,ey=(y-scy)/sry,e=ex*ex+ey*ey;if(e<1){const d=1-.55*(1-e)*(1-e);br*=d;bgg*=d;bb*=d}}
     const sx=T.ax+(x-T.ax-T.ox)/T.s,sy=T.ay+(y-T.ay-T.oy)/T.s;let a=0,r=0,g=0,bl=0;
@@ -485,7 +490,7 @@ function buildComp(rx,ry,rw,rh){const bg=getBg();if(!bg)return false;
       const p0=iy*W+ix,p1=iy*W+ix1,p2=iy1*W+ix,p3=iy1*W+ix1,w0=(1-fx)*(1-fy),w1=fx*(1-fy),w2=(1-fx)*fy,w3=fx*fy;
       a=(A[p0]*w0+A[p1]*w1+A[p2]*w2+A[p3]*w3)/255;
       if(a>.003){r=B[p0*4]*w0+B[p1*4]*w1+B[p2*4]*w2+B[p3*4]*w3;g=B[p0*4+1]*w0+B[p1*4+1]*w1+B[p2*4+1]*w2+B[p3*4+1]*w3;bl=B[p0*4+2]*w0+B[p1*4+2]*w1+B[p2*4+2]*w2+B[p3*4+2]*w3;
-        if(bo&&a<.97){const q=Math.max(a,.25),u=(1-q)/q;r=r+(r-bo[0])*u;g=g+(g-bo[1])*u;bl=bl+(bl-bo[2])*u;r=r<0?0:r>255?255:r;g=g<0?0:g>255?255:g;bl=bl<0?0:bl>255?255:bl}
+        if(bo&&k>0&&a<.97){const q=Math.max(a,.55),u=(1-q)/q*.7;r=r+(r-bo[0])*u;g=g+(g-bo[1])*u;bl=bl+(bl-bo[2])*u;r=r<0?0:r>255?255:r;g=g<0?0:g>255?255:g;bl=bl<0?0:bl>255?255:bl}
         r*=gn[0];g*=gn[1];bl*=gn[2];
         if(a<.98){const t=(1-a)*lw;r+=(br-r)*t;g+=(bgg-g)*t;bl+=(bb-bl)*t}}}
     C[i]=br+(r-br)*a;C[i+1]=bgg+(g-bgg)*a;C[i+2]=bb+(bl-bb)*a;C[i+3]=255}
@@ -497,7 +502,7 @@ const uni=(a,r)=>{if(!a)return{...r};const x=Math.min(a.x,r.x),y=Math.min(a.y,r.
 function req(r){if(!cur||replaying)return;dirty=uni(dirty,r||{x:0,y:0,w:W,h:H});if(!raf)raf=requestAnimationFrame(flush)}
 function flush(){raf=0;let r=dirty;dirty=null;if(!r||!cur)return;
   let src=cur.base;
-  if(S.bg!=='none'&&cur.maskState==='none'&&!replaying)ensureMask(cur);
+  if(ebg()!=='none'&&cur.maskState==='none'&&!replaying)ensureMask(cur);
   if(bgActive()){
     if(cur.needFit&&S.autofit){if(autoFit()){cur.needFit=false;syncUI();setTimeout(()=>commit(),0)}}
     if(compFull){if(buildComp(0,0,W,H)){compFull=false;compRect=null;blurs.delete(comp);r={x:0,y:0,w:W,h:H}}}
@@ -513,19 +518,19 @@ function flushNow(){dirty={x:0,y:0,w:W,h:H};compFull=true;if(raf){cancelAnimatio
 const copyID=d=>new ImageData(new Uint8ClampedArray(d.data),d.width,d.height);
 let pid=0;
 function thumbOf(base){const t=document.createElement('canvas'),sc=110/Math.max(base.width,base.height);t.width=Math.round(base.width*sc);t.height=Math.round(base.height*sc);t.getContext('2d').drawImage(idCanvas(base),0,0,t.width,t.height);return t.toDataURL('image/jpeg',.8)}
-function newPhoto(base,name,file){const p={id:++pid,name,file,base,ref:copyID(base),S:{...(sync&&cur?cur.S:DEF)},faces:[],ops:[],hist:[],hi:-1,mask:null,maskP:null,maskState:'none',thumb:thumbOf(base)};
+function newPhoto(base,name,file,iw,ih){const p={id:++pid,name,file,iw:iw||base.width,ih:ih||base.height,w0:base.width,base,ref:copyID(base),S:{...(sync&&cur?cur.S:DEF)},faces:[],ops:[],hist:[],hi:-1,mask:null,maskP:null,maskState:'none',thumb:thumbOf(base)};
   p.hist=[{base:p.base,ref:p.ref,S:{...p.S},faces:[],ops:[],file}];p.base=copyID(base);p.hi=0;if(p.S.bg!=='none')p.needFit=true;return p}
-function commit(kind,o={}){const P=cur;if(!P)return;const p=P.hist[P.hi];const e={base:kind||!p?copyID(P.base):p.base,ref:kind==='geo'||!p?P.ref:p.ref,S:{...S},faces:P.faces.slice(),ops:P.ops.slice(),file:P.file};
+function commit(kind,o={}){const P=cur;if(!P)return;const p=P.hist[P.hi];const e={base:kind||!p?copyID(P.base):p.base,ref:kind==='geo'||!p?P.ref:p.ref,S:{...S},faces:P.faces.slice(),ops:P.ops.slice(),file:P.file,iw:P.iw,ih:P.ih,w0:P.w0};
   P.hist=P.hist.slice(0,P.hi+1);P.hist.push(e);if(P.hist.length>12)P.hist.shift();P.hi=P.hist.length-1;updUR();
   if(kind)thumbsSoon();
   if(sync&&!o.noSync&&!kind&&photos.length>1)photos.forEach(q=>{if(q!==P){const prev=q.S;q.S={...S};if(S.bg!==prev.bg)q.needFit=true;else if(q.fitDone&&S.autofit)['pScale','pX','pY','bgBlur','blend','shadow'].forEach(k=>q.S[k]=prev[k]);const t=q.hist[q.hi];if(t)t.S={...q.S}}})}
-function restore(e){const dim=e.base.width!==W||e.base.height!==H;cur.base=copyID(e.base);cur.ref=e.ref;S=cur.S={...e.S};cur.faces=e.faces.slice();cur.ops=e.ops.slice();cur.file=e.file;
+function restore(e){const dim=e.base.width!==W||e.base.height!==H;cur.base=copyID(e.base);cur.ref=e.ref;S=cur.S={...e.S};cur.faces=e.faces.slice();cur.ops=e.ops.slice();if(e.iw){cur.iw=e.iw;cur.ih=e.ih;cur.w0=e.w0}cur.file=e.file;
   if(dim||e.file!==cur.file){dropMask(cur);setDims()}compFull=true;bgC.key=null;syncUI();req();thumbsSoon()}
 function setDims(){W=cur.base.width;H=cur.base.height;cv.width=W;cv.height=H;out=new ImageData(W,H);comp=null;compFull=true;fit(true)}
 function select(i){const P=photos[i];if(!P)return;
   if(cur&&cur!==P&&photos.includes(cur)){const e=cur.hist[cur.hi];cur.hist=[e];cur.hi=0}
   cur=P;S=P.S;setDims();bgC.key=null;syncUI();updUR();req();thumbsSoon();renderStrip();
-  if(S.bg!=='none')ensureMask(P)}
+  if(ebg()!=='none')ensureMask(P)}
 $('#undo').onclick=()=>{if(cur&&cur.hi>0){cur.hi--;restore(cur.hist[cur.hi]);updUR()}};
 $('#redo').onclick=()=>{if(cur&&cur.hi<cur.hist.length-1){cur.hi++;restore(cur.hist[cur.hi]);updUR()}};
 addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!/INPUT|TEXTAREA/.test(document.activeElement.tagName)){e.preventDefault();(e.shiftKey?$('#redo'):$('#undo')).click()}});
@@ -578,7 +583,7 @@ function decodeImg(f){return new Promise((res,rej)=>{const u=URL.createObjectURL
 async function loadFiles(list){const fs=[...list].filter(f=>!f.type||f.type.startsWith('image/'));if(!fs.length)return toast('Please choose image files');
   const room=MAXP-photos.length;if(room<=0)return toast(`Up to ${MAXP} photos at a time`);
   const first=photos.length;let bad=0;
-  for(const [n,f] of fs.slice(0,room).entries()){busy(`Opening photo ${n+1} of ${Math.min(fs.length,room)}…`);try{const im=await decodeImg(f);photos.push(newPhoto(toBase(im,im.naturalWidth,im.naturalHeight),f.name||'photo',f))}catch(e){bad++}}
+  for(const [n,f] of fs.slice(0,room).entries()){busy(`Opening photo ${n+1} of ${Math.min(fs.length,room)}…`);try{const im=await decodeImg(f);photos.push(newPhoto(toBase(im,im.naturalWidth,im.naturalHeight),f.name||'photo',f,im.naturalWidth,im.naturalHeight))}catch(e){bad++}}
   busy(null);if(photos.length===first){toast('That image format could not be opened — try JPG or PNG');return}
   app.classList.add('has');['#cmp','#exp'].forEach(s=>$(s).disabled=false);$('#aiNote').classList.remove('on');select(first);
   toast(bad?`${bad} photo(s) could not be opened`:(photos.length>1?`${photos.length} photos ready — “Same edit on all” is on`:'Photo ready — try AI Auto Enhance'))}
@@ -625,7 +630,7 @@ $('#shadowBtn').onclick=()=>{if(!cur)return;S.shadow=S.shadow?0:1;compFull=true;
 $('#fitBtn').onclick=()=>{if(!cur)return;S.autofit=S.autofit?0:1;if(S.autofit){cur.needFit=true;compFull=true;req()}syncUI();commit()};
 
 /* ---------- sliders ---------- */
-document.addEventListener('input',e=>{const k=e.target.dataset&&e.target.dataset.k;if(!k||!cur)return;S[k]=+e.target.value;$$(`[data-o="${k}"]`).forEach(o=>o.textContent=S[k]);$$(`[data-k="${k}"]`).forEach(i=>{if(i!==e.target)i.value=S[k]});if(BGK.includes(k))compFull=true;req()});
+document.addEventListener('input',e=>{const k=e.target.dataset&&e.target.dataset.k;if(!k||!cur)return;S[k]=+e.target.value;$$(`[data-o="${k}"]`).forEach(o=>o.textContent=S[k]);$$(`[data-k="${k}"]`).forEach(i=>{if(i!==e.target)i.value=S[k]});if(BGK.includes(k)||k==='depth')compFull=true;if(k==='depth'&&S.depth>0&&cur.maskState==='none')ensureMask(cur);req()});
 document.addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.k&&cur){commit();if(!['smooth','fstr','hdr','denoise','sharpen','clarity'].includes(e.target.dataset.k)&&!BGK.includes(e.target.dataset.k))thumbsSoon()}});
 $('#adj').addEventListener('click',e=>{const l=e.target.closest('[data-r]');if(!l)return;e.preventDefault();if(!cur)return;S[l.dataset.r]=0;syncUI();req();commit()});
 $('#resetAll').onclick=()=>{if(!cur)return;const e0=cur.hist[0];cur.base=copyID(cur.ref);S=cur.S={...DEF};cur.faces=[];cur.ops=[];blurs.delete(cur.base);compFull=true;syncUI();req();commit('base');$('#aiNote').classList.remove('on');toast('All edits on this photo removed')};
@@ -696,7 +701,7 @@ function tf(d,kind,a,b){const c=idCanvas(d),w=d.width,h=d.height,o=document.crea
 $('[data-pane="crop"]').onclick=e=>{const b=e.target.closest('[data-g]');if(!b||!cur)return;const [k,a,c]=b.dataset.g.split(':');
   const list=sync&&photos.length>1?photos:[cur];
   list.forEach(P=>{P.base=tf(P.base,k,a,+c);P.ref=tf(P.ref,k,a,+c);P.faces=[];P.ops.push({t:'geo',k,a,b:+c});dropMask(P);P.needFit=true;if(P!==cur){P.hist=[{base:P.base,ref:P.ref,S:{...P.S},faces:[],ops:P.ops.slice(),file:P.file}];P.base=copyID(P.base);P.hi=0}});
-  setDims();bgC.key=null;req();commit('geo');if(S.bg!=='none')ensureMask(cur)};
+  setDims();bgC.key=null;req();commit('geo');if(ebg()!=='none')ensureMask(cur)};
 
 /* ---------- auto enhance ---------- */
 function stats(){const n=320,c=document.createElement('canvas'),k=n/Math.max(W,H);c.width=Math.max(1,Math.round(W*k));c.height=Math.max(1,Math.round(H*k));
@@ -710,21 +715,21 @@ const keepBg=()=>Object.fromEntries(BGK.map(k=>[k,S[k]]));
 function hdPreset(t){const dn=cl((t.noise-2)*9+22,15,70);return{denoise:dn,hdr:style==='moody'?50:style==='bright'?30:38,sharpen:cl(30+dn*.25,30,55),clarity:style==='glam'?15:22}}
 function localAuto(){const t=stats();S=cur.S={...DEF,...keepBg(),filter:S.filter,fstr:S.fstr,...hdPreset(t)};
   S.exposure=cl((.48-t.p50)*110,-35,40);S.contrast=cl((.86-(t.p98-t.p2))*45,-10,22);S.shadows=t.p2<.06?14:4;S.highlights=t.p98>.97?-16:0;
-  S.warmth=cl((t.mb-t.mr)*.25+2,-20,15);S.vibrance=10;S.saturation=3;S.smooth=t.skin>.03?32:0;
-  if(style==='glam'){S.smooth=t.skin>.03?52:0;S.vignette=14;S.contrast+=6}if(style==='bright'){S.exposure+=12;S.shadows+=10;S.fade=6}if(style==='moody'){S.exposure-=8;S.contrast+=10;S.vignette=28;S.saturation-=10}
+  S.warmth=cl((t.mb-t.mr)*.25+2,-20,15);S.vibrance=6;S.saturation=0;S.grain=5;S.smooth=t.skin>.03?24:0;if(S.bg==='none'&&t.skin>.03)S.depth=style==='glam'?45:style==='moody'?40:30;
+  if(style==='glam'){S.smooth=t.skin>.03?45:0;S.vignette=14;S.contrast+=6}if(style==='bright'){S.exposure+=12;S.shadows+=10;S.fade=6}if(style==='moody'){S.exposure-=8;S.contrast+=10;S.vignette=28;S.saturation-=10}
   cur.faces=[];return'Enhanced on device: noise cleaned, HDR detail, sharpness, light and skin.'}
 function smallBlob(){const k=Math.min(1,768/Math.max(W,H)),c=document.createElement('canvas');c.width=Math.round(W*k);c.height=Math.round(H*k);c.getContext('2d').drawImage(idCanvas(cur.base),0,0,c.width,c.height);return new Promise(r=>c.toBlob(r,'image/jpeg',.85))}
 async function cloudAuto(sample){const img=await smallBlob(),t=stats();
   const prompt=`You are an expert photo retoucher doing a one-tap "auto enhance" like the Facetune app. Look at the attached photo and decide edits. Requested style: ${style} (natural = subtle true-to-life; glam = polished beauty look, more smoothing and glow; bright = airy, lifted exposure and shadows; moody = deeper, contrasty, cinematic).
 Measured stats (0-1): median luminance ${t.p50.toFixed(2)}, 2nd pct ${t.p2.toFixed(2)}, 98th pct ${t.p98.toFixed(2)}; mean RGB ${t.mr|0},${t.mg|0},${t.mb|0}; sensor noise index ${t.noise.toFixed(1)} (2 = clean, 6+ = noisy).
 Return ONLY a JSON object:
-{"faces":[{"x":0,"y":0,"w":0,"h":0}],"adjust":{"exposure":0,"brightness":0,"contrast":0,"highlights":0,"shadows":0,"warmth":0,"tint":0,"saturation":0,"vibrance":0,"vignette":0,"fade":0},"hd":{"hdr":35,"denoise":30,"sharpen":35,"clarity":20},"smooth":0,"filter":"none","filterStrength":60,"note":""}
-Rules: faces = tight boxes around every clearly visible human face (forehead to chin), normalised 0-1 to image width/height, x,y = top-left; empty array if none. adjust values range -100..100 (vignette, fade 0..100); keep them modest (mostly within ±35) and fix problems: exposure, colour casts (warmth: + is warmer, tint: + is magenta), flat contrast, dark shadows. hd values 0..100: hdr = local tone mapping (25-55 typical), denoise from the noise index (15-70), sharpen 30-60, clarity 10-30. smooth = skin smoothing 0..80: 0 if no faces; natural 25-40; glam 45-65. filter = one of ${FIL.map(f=>f.id).join(', ')}; use "none" unless a filter clearly suits the style. note = one short friendly English sentence saying what you improved.`;
+{"faces":[{"x":0,"y":0,"w":0,"h":0}],"adjust":{"exposure":0,"brightness":0,"contrast":0,"highlights":0,"shadows":0,"warmth":0,"tint":0,"saturation":0,"vibrance":0,"vignette":0,"fade":0},"hd":{"hdr":35,"denoise":30,"sharpen":35,"clarity":20},"smooth":0,"depth":0,"filter":"none","filterStrength":60,"note":""}
+Rules: faces = tight boxes around every clearly visible human face (forehead to chin), normalised 0-1 to image width/height, x,y = top-left; empty array if none. adjust values range -100..100 (vignette, fade 0..100); keep them modest (mostly within ±35) and fix problems: exposure, colour casts (warmth: + is warmer, tint: + is magenta), flat contrast, dark shadows. hd values 0..100: hdr = local tone mapping (25-55 typical), denoise from the noise index (15-70), sharpen 30-60, clarity 10-30. smooth = skin smoothing 0..80: 0 if no faces; natural 18-30; glam 40-55. depth = DSLR-style background blur 0..70 for portraits of people (25-45), 0 for landscapes, documents or group scenes where the background matters. filter = one of ${FIL.map(f=>f.id).join(', ')}; use "none" unless a filter clearly suits the style. note = one short friendly English sentence saying what you improved.`;
   const v=await sample.json(prompt,{images:[img],modelTier:'default'});
   const A=(v&&v.adjust)||{},Hd=(v&&v.hd)||{};S=cur.S={...DEF,...keepBg(),...hdPreset(t)};
   ADJ.forEach(([k,,a,b])=>{if(typeof A[k]==='number')S[k]=cl(A[k],a,b)});
   ['hdr','denoise','sharpen','clarity'].forEach(k=>{if(typeof Hd[k]==='number')S[k]=cl(Hd[k],0,100)});
-  S.smooth=cl(+v.smooth||0,0,80);S.filter=FIL.some(f=>f.id===v.filter)?v.filter:'none';S.fstr=cl(+v.filterStrength||60,0,100);
+  S.smooth=cl(+v.smooth||0,0,80);S.grain=5;if(S.bg==='none')S.depth=cl(+v.depth||0,0,70);S.filter=FIL.some(f=>f.id===v.filter)?v.filter:'none';S.fstr=cl(+v.filterStrength||60,0,100);
   cur.faces=(Array.isArray(v.faces)?v.faces:[]).filter(f=>f&&[f.x,f.y,f.w,f.h].every(n=>typeof n==='number'&&n>=0&&n<=1.2)&&f.w>.01&&f.h>.01).slice(0,8);
   return String(v.note||'Photo enhanced.')}
 $('#aiBtn').onclick=async()=>{if(!cur)return toast('Choose a photo first');const btn=$('#aiBtn'),start=photos.indexOf(cur);
@@ -737,22 +742,78 @@ $('#aiBtn').onclick=async()=>{if(!cur)return toast('Choose a photo first');const
   select(start);busy(null);btn.disabled=false;
   const n=$('#aiNote');n.textContent=list.length>1?`${list.length} photos enhanced. ${note}`:note;n.classList.add('on')};
 
-/* ---------- full-resolution render ---------- */
-function upMask(m,w,h,W2,H2){const o=new Uint8ClampedArray(W2*H2),kx=(w-1)/Math.max(1,W2-1),ky=(h-1)/Math.max(1,H2-1);
-  for(let y=0;y<H2;y++){const sy=y*ky,iy=sy|0,fy=sy-iy,iy1=Math.min(h-1,iy+1);for(let x=0;x<W2;x++){const sx=x*kx,ix=sx|0,fx=sx-ix,ix1=Math.min(w-1,ix+1);
-    o[y*W2+x]=(m[iy*w+ix]*(1-fx)+m[iy*w+ix1]*fx)*(1-fy)+(m[iy1*w+ix]*(1-fx)+m[iy1*w+ix1]*fx)*fy}}return o}
-async function renderFull(P){const im=await decodeImg(P.file),iw=im.naturalWidth,ih=im.naturalHeight,M=Math.max(iw,ih);
-  const full=toBase(im,iw,ih,EXPORT_MAX,M<2600?2:1);
-  const Q={...P,base:full,ref:copyID(full),mask:null,pm:null,maskState:P.S.bg!=='none'?'err':'none',maskP:null,hist:[],hi:0,needFit:false};
-  const keep={cur,W,H,tool,bstr};replaying=true;cur=Q;W=full.width;H=full.height;
-  try{for(const op of P.ops){if(op.t==='geo'){Q.base=tf(Q.base,op.k,op.a,op.b);Q.ref=tf(Q.ref,op.k,op.a,op.b);W=Q.base.width;H=Q.base.height}
-      else if(op.t==='end')blurs.delete(Q.base);
+/* ---------- full-resolution "pro camera" render (strip-based, streaming JPEG) ---------- */
+const MAXPX=50e6;let JE=null;
+async function jpegLib(){if(!JE){await new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='vendor/jpegstream.js';sc.onload=res;sc.onerror=rej;document.head.appendChild(sc)});JE=window.JpegStream}return JE}
+const tick=()=>new Promise(r=>setTimeout(r,0));
+const mk=(data,width,height)=>({data,width,height});
+async function decodeFull(file,scale){let src,iw,ih;try{src=await createImageBitmap(file);iw=src.width;ih=src.height}catch(e){src=await decodeImg(file);iw=src.naturalWidth;ih=src.naturalHeight}
+  const w=Math.round(iw*scale),h=Math.round(ih*scale),data=new Uint8ClampedArray(w*h*4),sh=Math.max(8,Math.min(h,Math.floor(4e6/w)));
+  const c=document.createElement('canvas');c.width=w;c.height=sh;const g=c.getContext('2d',{willReadFrequently:true});g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';
+  for(let y=0;y<h;y+=sh){const rows=Math.min(sh,h-y);g.clearRect(0,0,w,sh);g.drawImage(src,0,-y,w,h);data.set(g.getImageData(0,0,w,rows).data,y*w*4);await tick()}
+  if(src.close)src.close();return mk(data,w,h)}
+function geoArr(img,k,a,b){const w=img.width,h=img.height,s=img.data;let W2=w,H2=h,o;
+  if(k==='crop'){let tw=w,th=Math.round(w*b/a);if(th>h){th=h;tw=Math.round(h*a/b)}const ox=Math.round((w-tw)/2),oy=Math.round((h-th)/2);o=new Uint8ClampedArray(tw*th*4);
+    for(let y=0;y<th;y++)o.set(s.subarray(((y+oy)*w+ox)*4,((y+oy)*w+ox+tw)*4),y*tw*4);return mk(o,tw,th)}
+  o=new Uint8ClampedArray(w*h*4);const u32=new Uint32Array(s.buffer,s.byteOffset,w*h),o32=new Uint32Array(o.buffer);
+  if(k==='rot'){W2=h;H2=w;const cw=+a>0;for(let y=0;y<h;y++)for(let x=0;x<w;x++){const nx=cw?h-1-y:y,ny=cw?x:w-1-x;o32[ny*W2+nx]=u32[y*w+x]}}
+  else{const hz=a==='h';for(let y=0;y<h;y++)for(let x=0;x<w;x++)o32[(hz?y:h-1-y)*w+(hz?w-1-x:x)]=u32[y*w+x]}
+  return mk(o,W2,H2)}
+function upRows(L,lw,lh,Wf,a0,n,kx,ky){const o=new Uint8ClampedArray(Wf*n*4),xi=new Int32Array(Wf),xf=new Float32Array(Wf);
+  for(let x=0;x<Wf;x++){let sx=(x+.5)*kx-.5;sx=sx<0?0:sx>lw-1?lw-1:sx;xi[x]=sx|0;xf[x]=sx-(sx|0)}
+  for(let y=0;y<n;y++){let sy=(a0+y+.5)*ky-.5;sy=sy<0?0:sy>lh-1?lh-1:sy;const iy=sy|0,fy=sy-iy,iy1=Math.min(lh-1,iy+1),r0=iy*lw,r1=iy1*lw;
+    for(let x=0;x<Wf;x++){const ix=xi[x],fx=xf[x],ix1=ix<lw-1?ix+1:ix,p0=(r0+ix)*4,p1=(r0+ix1)*4,p2=(r1+ix)*4,p3=(r1+ix1)*4,q=(y*Wf+x)*4;
+      for(let c=0;c<3;c++)o[q+c]=(L[p0+c]*(1-fx)+L[p1+c]*fx)*(1-fy)+(L[p2+c]*(1-fx)+L[p3+c]*fx)*fy;o[q+3]=255}}
+  return o}
+function loadImgW(u,w){const key=u+'@'+w;return imgP[key]||(imgP[key]=new Promise((res,rej)=>{const im=new Image();im.crossOrigin='anonymous';im.onload=()=>res(im);im.onerror=()=>{delete imgP[key];rej()};im.src=uUrl(u,w)}))}
+function outDims(P,scale){const k0=P.iw/P.w0;let w=Math.round(P.base.width*k0),h=Math.round(P.base.height*k0);const sc=Math.min(scale,Math.sqrt(MAXPX/(w*h)));return{w:Math.round(w*sc),h:Math.round(h*sc),sc}}
+async function exportFull(P,scale,prog){
+  flushNow();
+  const pw=W,ph=H,bgOn=bgActive(),lowSrc=bgOn&&comp?comp:P.base,need=needOf(S),lowB=getB(lowSrc,{m:1,l:need.l}),bgLow=bgOn?getBg():null,Tp=xf(),Sx={...S};
+  const dk=bgOn?(BGS.find(q=>q.id===ebg())||{}):{},pm=P.pm,bo=P.bo,mbox=P.mbox,Am=P.mask;
+  const iw0=P.iw,ih0=P.ih,od=outDims(P,scale);
+  const keep={tool,bstr};replaying=true;
+  try{
+    prog('Loading the original photo…');
+    let full=await decodeFull(P.file,od.sc*P.w0/P.iw*(P.iw/P.w0));
+    const Q={...P,base:full,ref:full,mask:null,maskState:'none',hist:[],needFit:false};const hasRestore=P.ops.some(o=>o.t==='restore');if(hasRestore)Q.ref=mk(new Uint8ClampedArray(full.data),full.width,full.height);
+    cur=Q;W=full.width;H=full.height;let nOps=0;
+    for(const op of P.ops){if(op.t==='geo'){Q.base=geoArr(Q.base,op.k,op.a,op.b);Q.ref=hasRestore?geoArr(Q.ref,op.k,op.a,op.b):Q.base;W=Q.base.width;H=Q.base.height}
+      else if(op.t==='end'){blurs.delete(Q.base);if(++nOps%3===0){prog(`Re-applying retouch at full resolution…`);await tick()}}
       else{bstr=op.s;tool=op.t;T=null;if(op.t==='warp')warp({x:op.ax*W,y:op.ay*H},{x:op.bx*W,y:op.by*H},op.r*W);else dab({x:op.x*W,y:op.y*H},op.r*W)}}
     blurs.delete(Q.base);
-    if(P.S.bg!=='none'&&P.mask){const pw=P.base.width,ph=P.base.height,kx=W/pw,ky=H/ph;Q.mask=upMask(P.mask,pw,ph,W,H);Q.mbox={x0:P.mbox.x0*kx,y0:P.mbox.y0*ky,x1:P.mbox.x1*kx,y1:P.mbox.y1*ky};Q.maskState='ok'}
-    S=Q.S;cv.width=W;cv.height=H;out=new ImageData(W,H);comp=null;bgC.key=null;flushNow();
-    return await canvasBlob(cv,'image/jpeg',.94)}
-  finally{replaying=false;tool=keep.tool;bstr=keep.bstr;cur=keep.cur;S=cur.S;comp=null;bgC.key=null;setDims();req()}}
+    const Wf=W,Hf=H,B=Q.base.data,kx=pw/Wf,ky=ph/Hf,rf=Math.max(1,Math.round(Math.max(Wf,Hf)/1000)),mg=rf*4+4,fm=faceFn(Wf,Hf);
+    const JS=await jpegLib(),enc=new JS(96);enc.begin(Wf,Hf);
+    let sharpBg=null;if(bgOn&&Sx.bg!=='none'&&Sx.bgBlur===0){if(dk.u)sharpBg=await loadImgW(dk.u,Math.min(6000,Math.round(Math.max(Wf,Hf)*1.1))).catch(()=>imgs[dk.u]);else if(dk.k==='img')sharpBg=dk.img}
+    const bc=sharpBg?document.createElement('canvas'):null,bg2=bc?bc.getContext('2d',{willReadFrequently:true}):null;
+    const Tf=Tp&&{s:Tp.s,ax:Tp.ax/kx,ay:Tp.ay/ky,ox:Tp.ox/kx,oy:Tp.oy/ky};
+    const kb=Sx.bg==='none'?0:Sx.blend/100,gn=bgOn?[0,1,2].map(c=>Math.max(.8,Math.min(1.25,1+(bgLow.mean[c]/Math.max(20,pm[c])-1)*kb*.4))):null,lw=kb*.5;
+    const shOn=bgOn&&Sx.shadow&&Sx.bg!=='none'&&dk.k!=='blur'&&mbox.y1<ph*.97,scx=Tf?Tf.ax+Tf.ox:0,scy=Tf?Tf.ay+Tf.oy:0,srx=Math.max(12,(mbox?(mbox.x1-mbox.x0)/kx:0)*(Tf?Tf.s:1)*.45),sry=srx*.14;
+    const SH=Math.max(16,Math.floor(2.5e6/Wf/8)*8);
+    for(let y0=0;y0<Hf;y0+=SH){const rows=Math.min(SH,Hf-y0),a0=Math.max(0,y0-mg),a1=Math.min(Hf,y0+rows+mg),n=a1-a0;
+      let src;
+      if(bgOn){src=new Uint8ClampedArray(Wf*n*4);let G;
+        if(bc){bc.width=Wf;bc.height=n;const im=sharpBg,iw=im.naturalWidth,ih=im.naturalHeight,k=Math.max(Wf/iw,Hf/ih);bg2.imageSmoothingQuality='high';bg2.drawImage(im,(Wf-iw*k)/2,(Hf-ih*k)/2-a0,iw*k,ih*k);G=bg2.getImageData(0,0,Wf,n).data}
+        else G=upRows(bgLow.data,pw,ph,Wf,a0,n,kx,ky);
+        for(let y=0;y<n;y++){const gyy=a0+y;for(let x=0;x<Wf;x++){const i=(y*Wf+x)*4;let br=G[i],bgg=G[i+1],bb=G[i+2];
+          if(shOn){const ex=(x-scx)/srx,ey=(gyy-scy)/sry,e=ex*ex+ey*ey;if(e<1){const d=1-.55*(1-e)*(1-e);br*=d;bgg*=d;bb*=d}}
+          const sx=Tf.ax+(x-Tf.ax-Tf.ox)/Tf.s,sy=Tf.ay+(gyy-Tf.ay-Tf.oy)/Tf.s;let a=0,r=0,g=0,bl=0;
+          if(sx>=0&&sy>=0&&sx<=Wf-1&&sy<=Hf-1){let mx=sx*kx,my=sy*ky;mx=mx>pw-1?pw-1:mx;my=my>ph-1?ph-1:my;const mi=mx|0,mj=my|0,mfx=mx-mi,mfy=my-mj,mi1=mi<pw-1?mi+1:mi,mj1=mj<ph-1?mj+1:mj;
+            a=((Am[mj*pw+mi]*(1-mfx)+Am[mj*pw+mi1]*mfx)*(1-mfy)+(Am[mj1*pw+mi]*(1-mfx)+Am[mj1*pw+mi1]*mfx)*mfy)/255;
+            if(a>.003){const ix=sx|0,iy=sy|0,fx=sx-ix,fy=sy-iy,ix1=ix<Wf-1?ix+1:ix,iy1=iy<Hf-1?iy+1:iy,p0=(iy*Wf+ix)*4,p1=(iy*Wf+ix1)*4,p2=(iy1*Wf+ix)*4,p3=(iy1*Wf+ix1)*4,w0=(1-fx)*(1-fy),w1=fx*(1-fy),w2=(1-fx)*fy,w3=fx*fy;
+              r=B[p0]*w0+B[p1]*w1+B[p2]*w2+B[p3]*w3;g=B[p0+1]*w0+B[p1+1]*w1+B[p2+1]*w2+B[p3+1]*w3;bl=B[p0+2]*w0+B[p1+2]*w1+B[p2+2]*w2+B[p3+2]*w3;
+              if(bo&&kb>0&&a<.97){const q=Math.max(a,.55),u=(1-q)/q*.7;r=r+(r-bo[0])*u;g=g+(g-bo[1])*u;bl=bl+(bl-bo[2])*u;r=r<0?0:r>255?255:r;g=g<0?0:g>255?255:g;bl=bl<0?0:bl>255?255:bl}
+              r*=gn[0];g*=gn[1];bl*=gn[2];if(a<.98){const t=(1-a)*lw;r+=(br-r)*t;g+=(bgg-g)*t;bl+=(bb-bl)*t}}}
+          src[i]=br+(r-br)*a;src[i+1]=bgg+(g-bgg)*a;src[i+2]=bb+(bl-bb)*a;src[i+3]=255}}}
+      else src=B.subarray(a0*Wf*4,a1*Wf*4);
+      const Bs={};if(need.f)Bs.f=blurArr(new Uint8ClampedArray(src),Wf,n,rf,4,2);
+      if(need.m)Bs.m=upRows(lowB.m,pw,ph,Wf,a0,n,kx,ky);if(need.l)Bs.l=upRows(lowB.l,pw,ph,Wf,a0,n,kx,ky);
+      const o=new Uint8ClampedArray(Wf*n*4);
+      proc(src,o,Wf,n,Sx,(need.f||need.m||need.l)?Bs:null,fm,0,y0-a0,Wf,rows,a0,Hf);
+      enc.addRows(o.subarray((y0-a0)*Wf*4,(y0-a0+rows)*Wf*4),rows);
+      prog(`Rendering ${Wf}×${Hf} (${(Wf*Hf/1e6).toFixed(1)} MP)… ${Math.round((y0+rows)/Hf*100)}%`);await tick()}
+    return{blob:enc.finish(),w:Wf,h:Hf}}
+  finally{replaying=false;tool=keep.tool;bstr=keep.bstr;cur=P;S=P.S;comp=null;bgC.key=null;setDims();req()}}
 
 /* ---------- AI Studio (generative) ---------- */
 $('#ocats').onclick=e=>{const b=e.target.closest('[data-oc]');if(!b)return;ocat=b.dataset.oc;$$('[data-oc]').forEach(x=>x.classList.toggle('on',x===b));studioLists()};
@@ -781,32 +842,41 @@ async function gemini(prompt,blob){const key=($('#apiKey').value||'').trim();if(
 $('#genBtn').onclick=async()=>{if(!cur)return toast('Choose a photo first');const prompt=buildPrompt();if(!prompt)return toast('Pick an outfit or scene, or describe what you want');
   if(!($('#apiKey').value||'').trim()){$('#keyBox').open=true;$('#apiKey').focus();return toast('Add your Gemini API key first')}
   ls.set('roop.key',$('#apiKey').value.trim());
-  try{busy('Preparing your photo…');const src=await renderFull(cur);busy('AI Studio is creating your photo… (20–60 s)');
+  try{busy('Preparing your photo…');cmpOff();flushNow();const src=await canvasBlob(cv,'image/jpeg',.95);busy('AI Studio is creating your photo… (20–60 s)');
     const res=await gemini(prompt,src),im=await decodeImg(res);
-    cur.file=res;cur.ops=[];cur.base=toBase(im,im.naturalWidth,im.naturalHeight);cur.ref=copyID(cur.base);cur.faces=[];dropMask(cur);S=cur.S={...DEF};cur.thumb=thumbOf(cur.base);
+    cur.file=res;cur.ops=[];cur.iw=im.naturalWidth;cur.ih=im.naturalHeight;cur.base=toBase(im,im.naturalWidth,im.naturalHeight);cur.w0=cur.base.width;cur.ref=copyID(cur.base);cur.faces=[];dropMask(cur);S=cur.S={...DEF};cur.thumb=thumbOf(cur.base);
     setDims();bgC.key=null;syncUI();req();commit('geo');renderStrip();toast('Done — use Undo to get the previous version back')}
   catch(e){console.error(e);const m=String(e&&e.message||e);toast(m==='nokey'?'Add your Gemini API key first':/Failed to fetch|NetworkError|Load failed/i.test(m)?'Could not reach Google AI — open the installed app (GitHub version) and check internet':'AI Studio: '+m.slice(0,140))}
   finally{busy(null)}};
 
 /* ---------- save ---------- */
 const canvasBlob=(c,t,q)=>new Promise(r=>c.toBlob(r,t,q));
-async function ready(P){if(P.S.bg==='none')return;await ensureMask(P);const d=BGS.find(b=>b.id===P.S.bg);if(d&&d.u)await loadImg(d.u).catch(()=>{});
-  if(P.needFit&&P.S.autofit&&P.maskState==='ok'){const k=photos.indexOf(P);select(k);if(autoFit()){P.needFit=false;commit(undefined,{noSync:true})}}}
-async function renderAll(list){const keep=photos.indexOf(cur),files=[],d=new Date();
+async function ready(P){if(P.S.bg==='none'&&!(P.S.depth>0))return;await ensureMask(P);const d=BGS.find(b=>b.id===P.S.bg);if(d&&d.u)await loadImg(d.u).catch(()=>{});
+  if(P.needFit&&P.S.autofit&&P.maskState==='ok'&&P.S.bg!=='none'){const k=photos.indexOf(P);select(k);if(autoFit()){P.needFit=false;commit(undefined,{noSync:true})}}}
+async function renderAll(list,scale){const keep=photos.indexOf(cur),files=[],d=new Date();
   const stamp=`roop-${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}-${String(d.getHours()).padStart(2,'0')}${String(d.getMinutes()).padStart(2,'0')}`;
   cmpOff();
-  for(const [n,P] of list.entries()){busy(`Rendering photo ${n+1} of ${list.length} in full resolution…`);select(photos.indexOf(P));await ready(P);busy(`Rendering photo ${n+1} of ${list.length} in full resolution…`);
-    const b=await renderFull(P);files.push(new File([b],`${stamp}-${n+1}.jpg`,{type:'image/jpeg'}))}
+  for(const [n,P] of list.entries()){const pre=list.length>1?`Photo ${n+1} of ${list.length}: `:'';busy(pre+'Preparing…');select(photos.indexOf(P));await ready(P);select(photos.indexOf(P));
+    const r=await exportFull(P,scale,t=>busy(pre+t));files.push({file:new File([r.blob],`${stamp}-${n+1}.jpg`,{type:'image/jpeg'}),w:r.w,h:r.h})}
   select(keep);busy(null);return files}
 const sheet=$('#sheet'),box=$('#sheetBox');
 function closeSheet(){sheet.classList.remove('on');$$('#sheetBox img').forEach(i=>URL.revokeObjectURL(i.src))}
 sheet.onclick=e=>{if(e.target===sheet)closeSheet()};
-$('#exp').onclick=()=>{if(!cur)return;if(photos.length>1){box.innerHTML=`<h3>Which photos?</h3><button class="big" id="sAll">All ${photos.length} photos</button><button class="sec" id="sOne">Just this photo</button><br><button class="sec" id="sX">Cancel</button>`;sheet.classList.add('on');
-    $('#sAll').onclick=()=>doSave(photos.slice());$('#sOne').onclick=()=>doSave([cur]);$('#sX').onclick=closeSheet}else doSave([cur])};
-async function doSave(list){sheet.classList.remove('on');let files;try{files=await renderAll(list)}catch(e){console.error(e);busy(null);return toast('Could not render — try fewer photos at once')}
-  const share=!!(navigator.canShare&&navigator.canShare({files}));
+const mp=(w,h)=>(w*h/1e6).toFixed(w*h<1e7?1:0);
+$('#exp').onclick=()=>{if(!cur)return;const o=outDims(cur,1),u=outDims(cur,2),many=photos.length>1;
+  box.innerHTML=`<h3>Save ${many?'photos':'photo'}</h3>`+
+   `<button class="big" id="sPro">Pro HD 2× — ${u.w}×${u.h} (${mp(u.w,u.h)} MP)</button>`+
+   `<button class="sec" id="sOrig">Original size — ${o.w}×${o.h} (${mp(o.w,o.h)} MP)</button>`+
+   (many?`<p class="sm" style="margin-top:14px">Which photos?</p><div class="chips" style="justify-content:center"><button class="chip on" id="wAll">All ${photos.length}</button><button class="chip" id="wOne">Just this one</button></div>`:'')+
+   `<p class="sm">Every edit is re-applied to the original pixels and saved as a high-quality (Q96, 4:4:4) camera-style JPEG. Pro HD upscales 2× with detail sharpening (max 50 MP). Large photos take a little while.</p><button class="sec" id="sX">Cancel</button>`;
+  sheet.classList.add('on');let all=true;
+  if(many){$('#wAll').onclick=()=>{all=true;$('#wAll').classList.add('on');$('#wOne').classList.remove('on')};$('#wOne').onclick=()=>{all=false;$('#wOne').classList.add('on');$('#wAll').classList.remove('on')}}
+  $('#sPro').onclick=()=>doSave(all?photos.slice():[cur],2);$('#sOrig').onclick=()=>doSave(all?photos.slice():[cur],1);$('#sX').onclick=closeSheet};
+async function doSave(list,scale){sheet.classList.remove('on');let res;try{res=await renderAll(list,scale)}catch(e){console.error(e);busy(null);select(Math.max(0,photos.indexOf(cur)));return toast('Could not render at this size — try “Original size” or fewer photos')}
+  const files=res.map(r=>r.file),share=!!(navigator.canShare&&navigator.canShare({files}));
+  const sz=files.reduce((a,f)=>a+f.size,0)/1048576;
   box.innerHTML=`<h3>${files.length>1?files.length+' photos ready':'Photo ready'}</h3><div class="pv${files.length===1?' one':''}">${files.map(f=>`<img alt="Edited photo" src="${URL.createObjectURL(f)}">`).join('')}</div>`+
-    `<button class="big" id="sSave">${share?'Save to Photos':'Download'}</button><p class="sm">${share?'In the share menu tap “Save Image” — it goes straight to your gallery.':'Or long-press / right-click a photo to save it.'}</p><button class="sec" id="sX">Close</button>`;
+    `<p class="sm">${res.length===1?`${res[0].w}×${res[0].h} · `:''}${sz.toFixed(1)} MB</p><button class="big" id="sSave">${share?'Save to Photos':'Download'}</button><p class="sm">${share?'In the share menu tap “Save Image” — it goes straight to your gallery.':'Or long-press / right-click a photo to save it.'}</p><button class="sec" id="sX">Close</button>`;
   sheet.classList.add('on');$('#sX').onclick=closeSheet;
   $('#sSave').onclick=async()=>{
     if(share){try{await navigator.share({files});toast('Saved!');return}catch(e){if(e&&e.name==='AbortError')return}}
