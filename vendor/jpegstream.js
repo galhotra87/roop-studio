@@ -720,6 +720,10 @@ function JPEGEncoder(quality) {
 				VDU[pos]=((RGB_YUV_TABLE[(r+1280)>>0]+RGB_YUV_TABLE[(g+1536)>>0]+RGB_YUV_TABLE[(b+1792)>>0])>>16)-128;}
 			sDCY=processDU(YDU,fdtbl_Y,sDCY,YDC_HT,YAC_HT);sDCU=processDU(UDU,fdtbl_UV,sDCU,UVDC_HT,UVAC_HT);sDCV=processDU(VDU,fdtbl_UV,sDCV,UVDC_HT,UVAC_HT);x+=32}y+=8}};
 	this.finish=function(){if(bytepos>=0){var fb=[];fb[1]=bytepos+1;fb[0]=(1<<(bytepos+1))-1;writeBits(fb)}writeWord(0xFFD9);chunks.push(obuf.subarray(0,bp));var c=chunks;chunks=[];return new Blob(c,{type:'image/jpeg'})};
+
+	function collect(){chunks.push(obuf.subarray(0,bp));var n=0,i;for(i=0;i<chunks.length;i++)n+=chunks[i].length;var o=new Uint8Array(n),p=0;for(i=0;i<chunks.length;i++){o.set(chunks[i],p);p+=chunks[i].length}chunks=[];obuf=new Uint8Array(1<<20);bp=0;return o}
+	this.header=function(w,h,dri){chunks=[];obuf=new Uint8Array(1<<16);bp=0;bytenew=0;bytepos=7;writeWord(0xFFD8);writeAPP0();writeDQT();writeSOF0(w,h);writeDHT();if(dri){writeWord(0xFFDD);writeWord(4);writeWord(dri)}writeSOS();return collect()};
+	this.segment=function(w,data,rows){chunks=[];obuf=new Uint8Array(1<<20);bp=0;bytenew=0;bytepos=7;sW=w;sDCY=0;sDCU=0;sDCV=0;this.addRows(data,rows);if(bytepos<7){var fb=[];fb[1]=bytepos+1;fb[0]=(1<<(bytepos+1))-1;writeBits(fb)}return collect()};
 	function setQuality(quality){
 		if (quality <= 0) {
 			quality = 1;

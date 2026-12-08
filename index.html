@@ -169,6 +169,7 @@ details.key summary{font-weight:700;cursor:pointer;min-height:28px}
     <div class="row"><label for="k-sharpen">Sharpness</label><output data-o="sharpen">0</output><input type="range" min="0" max="100" data-k="sharpen" id="k-sharpen"></div>
     <div class="row"><label for="k-clarity">Clarity</label><output data-o="clarity">0</output><input type="range" min="0" max="100" data-k="clarity" id="k-clarity"></div>
     <div class="row"><label for="k-depth">Pro portrait depth (DSLR background blur)</label><output data-o="depth">0</output><input type="range" min="0" max="100" data-k="depth" id="k-depth"></div>
+    <div class="row"><label for="k-glow">Face glow (brighter, even skin)</label><output data-o="glow">0</output><input type="range" min="0" max="100" data-k="glow" id="k-glow"></div>
     <div class="row"><label for="k-smooth">Skin smoothing</label><output data-o="smooth">0</output><input type="range" min="0" max="100" data-k="smooth" id="k-smooth"></div>
     <p class="sm">Save renders at full camera resolution or Pro 2× (up to 50 MP) with every edit re-applied to the original pixels, as a high-quality camera-style JPEG.</p>
     <button class="lnk" id="resetAll">Reset all edits on this photo</button>
@@ -258,12 +259,12 @@ details.key summary{font-weight:700;cursor:pointer;min-height:28px}
 <script>
 (()=>{
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
-const app=$('#app'),stage=$('#stage'),cv=$('#cv'),cx=cv.getContext('2d',{willReadFrequently:true}),curEl=$('#cur');
+const app=$('#app'),stage=$('#stage');let cv=$('#cv');const cx=cv.getContext('2d',{willReadFrequently:true}),curEl=$('#cur');
 const use=n=>{try{return window.claude&&window.claude.use?Promise.resolve(window.claude.use(n)).catch(()=>null):Promise.resolve(null)}catch(e){return Promise.resolve(null)}};
 const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 const MAX=(matchMedia('(pointer:coarse)').matches?1280:1600),MAXP=30;let interactive=false,iT=0;
 const BGK=['bg','bgBlur','blend','pScale','pX','pY','shadow','autofit'];
-const DEF={exposure:0,brightness:0,contrast:0,highlights:0,shadows:0,warmth:0,tint:0,saturation:0,vibrance:0,sharpen:0,vignette:0,grain:0,fade:0,smooth:0,hdr:0,denoise:0,clarity:0,depth:0,filter:'none',fstr:100,bg:'none',bgBlur:0,blend:50,pScale:100,pX:0,pY:0,shadow:1,autofit:1};
+const DEF={exposure:0,brightness:0,contrast:0,highlights:0,shadows:0,warmth:0,tint:0,saturation:0,vibrance:0,sharpen:0,vignette:0,grain:0,fade:0,smooth:0,hdr:0,denoise:0,clarity:0,depth:0,glow:0,filter:'none',fstr:100,bg:'none',bgBlur:0,blend:50,pScale:100,pX:0,pY:0,shadow:1,autofit:1};
 const ADJ=[['exposure','Exposure',-100,100],['brightness','Brightness',-100,100],['contrast','Contrast',-100,100],['highlights','Highlights',-100,100],['shadows','Shadows',-100,100],['warmth','Warmth',-100,100],['tint','Tint',-100,100],['saturation','Saturation',-100,100],['vibrance','Vibrance',-100,100],['vignette','Vignette',0,100],['fade','Fade',0,100],['grain','Grain',0,100]];
 const FIL=[
  {id:'none',n:'Original',p:{}},{id:'glow',n:'Glow',p:{exp:8,con:-6,sat:8,warm:10,fade:6,hl:[12,5,0]}},
@@ -373,6 +374,7 @@ function proc(s,o,w,h,P,B,fm,rx,ry,rw,rh,gy=0,gh=h,stp=1){
   for(let y=ry;y<ye;y+=stp){const Y0=y+gy;for(let x=rx;x<xe;x+=stp){
     const i=(y*w+x)*4;let r=s[i],G=s[i+1],b=s[i+2];
     if(sm>0){const q=skin(r,G,b)*(fm?fm(x,Y0):1);if(q>0){const dd=Math.abs(r-m[i])+Math.abs(G-m[i+1])+Math.abs(b-m[i+2]);const k=q*sm*Math.exp(-dd*dd/5000);r+=(m[i]-r)*k;G+=(m[i+1]-G)*k;b+=(m[i+2]-b)*k}}
+    if(P.glow>0){const q=skin(s[i],s[i+1],s[i+2])*(fm?fm(x,Y0):1);if(q>0){const add=q*P.glow/100*Math.max(0,215-(.299*r+.587*G+.114*b))*.16;r+=add;G+=add;b+=add}}
     if(dn>0){const Y=.299*r+.587*G+.114*b,Yf=.299*f[i]+.587*f[i+1]+.114*f[i+2],Ym=.299*m[i]+.587*m[i+1]+.114*m[i+2],k=dn*.9;
       const cr=(r-Y)+((m[i]-Ym)-(r-Y))*k,cg=(G-Y)+((m[i+1]-Ym)-(G-Y))*k,cb=(b-Y)+((m[i+2]-Ym)-(b-Y))*k;
       const d=Y-Yf,Y2=Y-d*Math.min(.85,dn*.9)*Math.exp(-d*d/sig2);r=Y2+cr;G=Y2+cg;b=Y2+cb}
@@ -409,6 +411,95 @@ function getB(img,need,cachedOnly){let o=blurs.get(img);if(!o){o={};blurs.set(im
   if(need.l&&!o.l)o.l=blurArr(new Uint8ClampedArray(img.data),img.width,img.height,Math.max(6,Math.round(M/32)),4,3);
   return o}
 const needOf=P=>({f:P.denoise>0||P.sharpen>0,m:P.smooth>0||P.denoise>0||P.sharpen>0||P.clarity>0,l:P.hdr>0});
+
+/* ---------- GPU (WebGL2) engine: instant preview + tiled full-res export ---------- */
+const GPU=(()=>{try{
+  const cvs=document.createElement('canvas');
+  const gl=cvs.getContext('webgl2',{alpha:false,antialias:false,depth:false,stencil:false,premultipliedAlpha:false,preserveDrawingBuffer:true});
+  if(!gl)return null;
+  const HF=gl.getExtension('EXT_color_buffer_float')?'h':'b',MAXT=gl.getParameter(gl.MAX_TEXTURE_SIZE);
+  const VS='#version 300 es\nin vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
+  function prog(fs){const p=gl.createProgram();[[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,'#version 300 es\nprecision highp float;\nout vec4 o;\n'+fs]].forEach(([t,src])=>{const sh=gl.createShader(t);gl.shaderSource(sh,src);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(sh));gl.attachShader(p,sh)});
+    gl.bindAttribLocation(p,0,'p');gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));const u={},n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);for(let i=0;i<n;i++){const a=gl.getActiveUniform(p,i);u[a.name.replace('[0]','')]=gl.getUniformLocation(p,a.name)}return{p,u}}
+  const vb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,vb);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+  const L='float lum(vec3 c){return dot(c,vec3(.299,.587,.114));}\n';
+  const PD=prog('uniform sampler2D tS;uniform vec2 uOS;void main(){o=texture(tS,gl_FragCoord.xy/uOS);}');
+  const PB=prog('uniform sampler2D tS;uniform vec2 uSz,uDir;uniform float uSig;uniform int uN;void main(){vec2 uv=gl_FragCoord.xy/uSz;vec4 a=texture(tS,uv);float ws=1.;for(int i=1;i<=48;i++){if(i>uN)break;float w=exp(-float(i*i)/(2.*uSig*uSig));vec2 d=uDir*float(i)/uSz;a+=(texture(tS,uv+d)+texture(tS,uv-d))*w;ws+=2.*w;}o=a/ws;}');
+  const PP=prog('uniform sampler2D tB,tA;uniform vec2 uSz;void main(){vec2 uv=gl_FragCoord.xy/uSz;float w=1.-texture(tA,uv).r;o=vec4(texture(tB,uv).rgb*w,w);}');
+  const PV=prog('uniform sampler2D tS;uniform vec2 uSz,uCs;void main(){o=texture(tS,(gl_FragCoord.xy/uSz-.5)*uCs+.5);}');
+  const PR=prog('uniform sampler2D tS;uniform vec2 uSz;void main(){o=texture(tS,vec2(gl_FragCoord.x,uSz.y-gl_FragCoord.y)/uSz);}');
+  const PC=prog(L+`uniform sampler2D tB,tA,tG;uniform vec2 uBS,uFull,uCs;uniform float uB0,uA0,uS,uBoOn,uLw,uShOn;uniform vec4 uT,uSh;uniform vec3 uGn,uBo;uniform int uMode,uBgM;
+vec3 baseAt(vec2 g){return texture(tB,vec2(g.x,g.y-uB0)/uBS).rgb*255.;}
+void main(){vec2 g=vec2(gl_FragCoord.x,gl_FragCoord.y+uA0);
+ if(uMode==0){o=vec4(baseAt(g)/255.,1.);return;}
+ vec2 u=g/uFull;vec3 bg;
+ if(uBgM==0)bg=texture(tG,(u-.5)*uCs+.5).rgb*255.;else if(uBgM==1)bg=texture(tG,u).rgb*255.;else{vec4 t=texture(tG,u);bg=t.a>.004?t.rgb/t.a*255.:baseAt(g);}
+ if(uShOn>0.){vec2 e=(g-uSh.xy)/uSh.zw;float ee=dot(e,e);if(ee<1.)bg*=1.-.55*(1.-ee)*(1.-ee);}
+ vec2 sp=uT.xy+(g-uT.xy-uT.zw)/uS;float a=0.;vec3 pc=vec3(0.);
+ if(sp.x>=0.&&sp.y>=0.&&sp.x<=uFull.x&&sp.y<=uFull.y){a=texture(tA,sp/uFull).r;
+  if(a>.003){pc=baseAt(sp);
+   if(uBoOn>0.&&a<.97){float q=max(a,.55),k=(1.-q)/q*.7;pc=clamp(pc+(pc-uBo)*k,0.,255.);}
+   pc*=uGn;if(a<.98){float t=(1.-a)*uLw;pc+=(bg-pc)*t;}}}
+ o=vec4((bg+(pc-bg)*a)/255.,1.);}`);
+  const PF=prog(L+`uniform sampler2D tS,tF,tM,tL;uniform vec2 uTS,uFull;uniform float uMg,uA0;uniform int uFlip,uNF,uRaw;uniform vec4 uFace[8];
+uniform float uGlow,uSm,uDn,uShp,uCla,uHdr,uSig2,uGate,uEx,uBr,uSd,uHl,uCf,uWarm,uTint,uSat,uVib,uMono,uSep,uFade,uVig,uGrain;uniform vec3 uSt,uHt;
+float band(float v,float a,float b,float m){return clamp((v-a+m)/m,0.,1.)*clamp((b+m-v)/m,0.,1.);}
+float sk(vec3 c){float cb=128.-.168736*c.r-.331264*c.g+.5*c.b,cr=128.+.5*c.r-.418688*c.g-.081312*c.b;return band(cb,77.,127.,10.)*band(cr,133.,173.,10.)*(c.r>c.g?1.:.3);}
+float face(vec2 g){float m=0.;for(int i=0;i<8;i++){if(i>=uNF)break;vec4 f=uFace[i];vec2 d=(g-f.xy)/f.zw;float e=dot(d,d);float v=e<.6?1.:e>1.?0.:(1.-e)/.4;m=max(m,v);}return m;}
+void main(){vec2 ls=uFlip==1?vec2(gl_FragCoord.x,uTS.y-gl_FragCoord.y):vec2(gl_FragCoord.x,gl_FragCoord.y+uMg);
+ vec2 g=vec2(ls.x,ls.y+uA0),tu=ls/uTS,gu=g/uFull;vec3 s=texture(tS,tu).rgb*255.;
+ if(uRaw==1){o=vec4(s/255.,1.);return;}
+ vec3 c=s,f=texture(tF,tu).rgb*255.,m=texture(tM,gu).rgb*255.,l=texture(tL,gu).rgb*255.;float fm=uNF>0?face(g):1.;
+ if(uSm>0.){float q=sk(s)*fm;if(q>0.){float dd=abs(s.r-m.r)+abs(s.g-m.g)+abs(s.b-m.b);c+=(m-c)*(q*uSm*exp(-dd*dd/5000.));}}
+ if(uGlow>0.){float q=sk(s)*fm;c+=q*uGlow*max(0.,215.-lum(c))*.16;}
+ if(uDn>0.){float Y=lum(c),Yf=lum(f),Ym=lum(m),k=uDn*.9;vec3 ch=(c-Y)+((m-Ym)-(c-Y))*k;float d=Y-Yf;float Y2=Y-d*min(.85,uDn*.9)*exp(-d*d/uSig2);c=Y2+ch;}
+ if(uShp>0.||uCla>0.||uHdr>0.){float Y=lum(c),skn=1.-(uSm>0.?sk(s)*fm*min(1.,uSm*1.6)*.75:0.),dY=0.;
+  if(uShp>0.){float Ys=lum(s),Yf=lum(f),Ym=lum(m),d=Ys-Yf;if(d>uGate)dY+=uShp*1.05*(d-uGate);else if(d<-uGate)dY+=uShp*1.05*(d+uGate);dY+=uShp*.3*(Ys-Ym)*skn;}
+  if(uCla>0.){float Ym=lum(m),Lc=Y/255.,mw=max(0.,1.-abs(Lc-.5)*1.6);dY+=uCla*.8*(Y-Ym)*mw*skn;}
+  if(uHdr>0.){float Yl=lum(l),lift=Yl<120.?(120.-Yl)*.55:(120.-Yl)*.3;dY+=uHdr*((Y-Yl)*.32*skn+lift);}
+  c+=dY;}
+ c=c*uEx+uBr;float Lq=clamp(lum(c)/255.,0.,1.);
+ c+=uSd*(1.-Lq)*(1.-Lq)*90.+uHl*Lq*Lq*90.;c=(c-128.)*uCf+128.;c.r+=uWarm;c.b-=uWarm;c.g-=uTint;c+=uSt*(1.-Lq)+uHt*Lq;
+ float lu=lum(c),k=uSat;if(uVib!=0.){float a=max(c.r,max(c.g,c.b)),z=min(c.r,min(c.g,c.b));k*=1.+uVib*(1.-min(1.,(a-z)/170.));}
+ c=lu+(c-lu)*k;if(uMono>0.){lu=lum(c);c+=(lu-c)*uMono;}if(uSep>0.){lu=lum(c);c+=(vec3(lu*1.07+20.,lu*.95+10.,lu*.78)-c)*uSep;}
+ if(uFade>0.)c=c*(1.-uFade*.18)+uFade*vec3(38.,38.,40.);
+ if(uVig>0.){float dd=length(g-uFull*.5)/length(uFull*.5);c*=max(0.,1.-uVig*max(0.,dd-.35)*1.4);}
+ if(uGrain>0.){float t=fract(sin(mod(g.x,1024.)*12.9898+mod(g.y,1024.)*78.233+floor(g.y/1024.)*3.7)*43758.5453);c+=(t-.5)*uGrain;}
+ o=vec4(clamp(c,0.,255.)/255.,1.);}`);
+  const pool={};
+  function tgt(name,w,h,fmt='b'){w=Math.max(1,w|0);h=Math.max(1,h|0);let t=pool[name];if(t&&t.w===w&&t.h===h&&t.f===fmt)return t;if(t){gl.deleteTexture(t.tex);if(t.fbo)gl.deleteFramebuffer(t.fbo)}
+    const tx=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tx);[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]].forEach(([a,b])=>gl.texParameteri(gl.TEXTURE_2D,a,b));
+    gl.texStorage2D(gl.TEXTURE_2D,1,fmt==='h'?gl.RGBA16F:fmt==='r'?gl.R8:gl.RGBA8,w,h);let fbo=null;
+    if(fmt!=='r'){fbo=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tx,0)}
+    return pool[name]={tex:tx,fbo,w,h,f:fmt}}
+  const u8=a=>a instanceof Uint8Array?a:new Uint8Array(a.buffer,a.byteOffset,a.length);
+  function up(name,data,w,h,rect){const t=tgt(name,w,h);gl.bindTexture(gl.TEXTURE_2D,t.tex);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+    if(rect){gl.pixelStorei(gl.UNPACK_ROW_LENGTH,w);gl.pixelStorei(gl.UNPACK_SKIP_PIXELS,rect.x);gl.pixelStorei(gl.UNPACK_SKIP_ROWS,rect.y);gl.texSubImage2D(gl.TEXTURE_2D,0,rect.x,rect.y,rect.w,rect.h,gl.RGBA,gl.UNSIGNED_BYTE,u8(data));[gl.UNPACK_ROW_LENGTH,gl.UNPACK_SKIP_PIXELS,gl.UNPACK_SKIP_ROWS].forEach(k=>gl.pixelStorei(k,0))}
+    else gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,u8(data));return t}
+  function upEl(name,el,w,h){const t=tgt(name,w,h);gl.bindTexture(gl.TEXTURE_2D,t.tex);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,el);return t}
+  function upMask(a,w,h){const t=tgt('mask',w,h,'r');gl.bindTexture(gl.TEXTURE_2D,t.tex);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,w,h,gl.RED,gl.UNSIGNED_BYTE,u8(a));return t}
+  function run(P,t,uni,texs,vw,vh){gl.useProgram(P.p);gl.bindFramebuffer(gl.FRAMEBUFFER,t?t.fbo:null);gl.viewport(0,0,t?t.w:vw,t?t.h:vh);let n=0;
+    for(const k in texs){gl.activeTexture(gl.TEXTURE0+n);gl.bindTexture(gl.TEXTURE_2D,texs[k]);if(P.u[k]!=null)gl.uniform1i(P.u[k],n);n++}
+    for(const k in uni){const v=uni[k],l=P.u[k];if(l==null)continue;if(typeof v==='number')gl.uniform1f(l,v);else if(v.i!==undefined)gl.uniform1i(l,v.i);else if(v.length===2)gl.uniform2fv(l,v);else if(v.length===3)gl.uniform3fv(l,v);else gl.uniform4fv(l,v)}
+    gl.drawArrays(gl.TRIANGLES,0,3)}
+  function blur(src,sig,name,fmt='b'){let c=src,s=sig,i=0;while(s>5&&c.w>16&&c.h>16){const d=tgt(name+'d'+i,Math.ceil(c.w/2),Math.ceil(c.h/2),fmt);run(PD,d,{uOS:[d.w,d.h]},{tS:c.tex});c=d;s/=2;i++}
+    const a=tgt(name+'a',c.w,c.h,fmt),b=tgt(name+'b',c.w,c.h,fmt),n=Math.max(1,Math.min(48,Math.ceil(s*2.6))),sg=Math.max(.35,s);
+    run(PB,a,{uSz:[c.w,c.h],uDir:[1,0],uSig:sg,uN:{i:n}},{tS:c.tex});run(PB,b,{uSz:[c.w,c.h],uDir:[0,1],uSig:sg,uN:{i:n}},{tS:a.tex});return b}
+  function finalU(P,o){const F=(FIL.find(f=>f.id===P.filter)||FIL[0]).p,fs=P.fstr/100,g=k=>(F[k]||0)*fs,c=Math.max(-250,Math.min(250,(P.contrast+g('con'))*1.28)),dn=P.denoise/100,face=new Float32Array(32);
+    const fc=(o.faces||[]).slice(0,8);fc.forEach((f,i)=>face.set([(f.x+f.w/2)*o.full[0],(f.y+f.h/2)*o.full[1],f.w*o.full[0]*.75,f.h*o.full[1]*.8],i*4));
+    return{uTS:o.TS,uFull:o.full,uMg:o.mg||0,uA0:o.a0||0,uFlip:{i:o.flip?1:0},uRaw:{i:o.raw?1:0},uNF:{i:fc.length},uFace:face,
+      uGlow:(P.glow||0)/100,uSm:P.smooth/100,uDn:dn,uShp:P.sharpen/100,uCla:P.clarity/100,uHdr:P.hdr/100,uSig2:2*Math.pow(3+dn*16,2),uGate:1.5+dn*8,
+      uEx:Math.pow(2,(P.exposure+g('exp'))/100*1.2),uBr:(P.brightness+g('br'))*.6,uSd:P.shadows/100,uHl:P.highlights/100,uCf:(259*(c+255))/(255*(259-c)),
+      uWarm:(P.warmth+g('warm'))*.35,uTint:(P.tint+g('tint'))*.3,uSt:(F.sh||[0,0,0]).map(v=>v*fs),uHt:(F.hl||[0,0,0]).map(v=>v*fs),
+      uSat:1+(P.saturation+g('sat'))/100,uVib:P.vibrance/100,uMono:g('mono'),uSep:g('sepia'),uFade:(P.fade+g('fade'))/100,uVig:(P.vignette+g('vig'))/100,uGrain:P.grain/100*40}}
+  const sig=(P,M)=>({f:.82*Math.max(1,Math.round(M/1000)),m:.82*Math.max(2,Math.round(M/220)),l:Math.max(6,Math.round(M/32))});
+  let st={baseKey:null,maskObj:null,bgKey:null,bgTex:null,bgM:1,cs:[1,1],M:null,L:null};
+  return{canvas:cvs,gl,MAXT,HF,tgt,up,upEl,upMask,run,blur,finalU,sig,PC,PF,PV,PP,PR,st,pool,
+    syncBase(P,W,H,rect){const key=P.id+'|'+(P.bv||0)+'|'+W+'x'+H;if(st.baseKey!==key){up('base',P.base.data,W,H);st.baseKey=key}else if(rect)up('base',P.base.data,W,H,rect)},
+    syncMask(P,W,H){if(P.mask&&st.maskObj!==P.mask&&P.mask.length===W*H){upMask(P.mask,W,H);st.maskObj=P.mask}},
+    raw(img,W,H){if(cvs.width!==W||cvs.height!==H){cvs.width=W;cvs.height=H}const t=up('raw',img.data,W,H);run(PF,null,{uTS:[W,H],uFull:[W,H],uFlip:{i:1},uRaw:{i:1}},{tS:t.tex,tF:t.tex,tM:t.tex,tL:t.tex},W,H)}};
+}catch(e){console.error('GPU off',e);return null}})();
+if(GPU){GPU.canvas.id='cv';cv.replaceWith(GPU.canvas);cv=GPU.canvas;GPU.canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();toast('Graphics memory was reset — reloading');setTimeout(()=>location.reload(),1200)})}
 
 /* ---------- backgrounds ---------- */
 const imgs={},imgP={};
@@ -477,7 +568,7 @@ function bgActive(){return cur&&ebg()!=='none'&&cur.maskState==='ok'&&cur.mask&&
 function pMean(){const A=cur.mask,B=cur.base.data,m=[0,0,0],o=[0,0,0];let n=0,k=0;for(let i=0;i<A.length;i+=23){if(A[i]>200){m[0]+=B[i*4];m[1]+=B[i*4+1];m[2]+=B[i*4+2];n++}else if(A[i]<20){o[0]+=B[i*4];o[1]+=B[i*4+1];o[2]+=B[i*4+2];k++}}
   cur.bo=k?o.map(v=>v/k):null;return n?m.map(v=>v/n):[128,128,128]}
 function xf(){if(!bgActive())return null;const b=cur.mbox,on=S.bg!=='none';return{s:on?S.pScale/100:1,ax:(b.x0+b.x1)/2,ay:b.y1,ox:on?S.pX/100*W:0,oy:on?S.pY/100*H:0}}
-function autoFit(){const d=BGS.find(b=>b.id===S.bg),bg=getBg();if(!d||!bg)return false;const b=cur.mbox,flat=isFlat(d),bottom=b.y1>=H*.95,ax=(b.x0+b.x1)/2;
+function autoFit(){const d=BGS.find(b=>b.id===S.bg),bg=bgInfo();if(!d||!bg)return false;const b=cur.mbox,flat=isFlat(d),bottom=b.y1>=H*.95,ax=(b.x0+b.x1)/2;
   if(!cur.pm)cur.pm=pMean();const lp=.3*cur.pm[0]+.59*cur.pm[1]+.11*cur.pm[2],lb=.3*bg.mean[0]+.59*bg.mean[1]+.11*bg.mean[2];
   let s=1,tx=W/2,py=0,blur=0,shadow=0;
   if(d.k==='blur'){s=1;tx=ax;blur=25;}
@@ -507,11 +598,51 @@ function buildComp(rx,ry,rw,rh,stp=1){const bg=getBg();if(!bg)return false;
     if(stp>1)for(let dy=0;dy<stp&&y+dy<ye;dy++)for(let dx=0;dx<stp&&x+dx<xe;dx++){if(!dx&&!dy)continue;const j=((y+dy)*W+x+dx)*4;C[j]=C[i];C[j+1]=C[i+1];C[j+2]=C[i+2];C[j+3]=255}}
   return true}
 
+
+/* ---------- GPU glue ---------- */
+let bgInfoC={key:null,v:null},gpuRect=null;
+function bgInfo(){if(!GPU)return getBg();const d=BGS.find(b=>b.id===ebg());if(!d||d.k==='none')return null;if(d.k==='blur')return{mean:[128,128,128],eL:0,eR:0};
+  let im=null;if(d.u){im=imgs[d.u];if(!im){loadImg(d.u).then(()=>req(),()=>toast('That background could not load — check your internet'));return null}}else if(d.k==='img')im=d.img;
+  const key=d.id+(im?'L':'');if(bgInfoC.key===key)return bgInfoC.v;
+  const n=48,c=document.createElement('canvas');c.width=n;c.height=n;const g=c.getContext('2d',{willReadFrequently:true});
+  if(im){const k=Math.max(n/im.naturalWidth,n/im.naturalHeight);g.drawImage(im,(n-im.naturalWidth*k)/2,(n-im.naturalHeight*k)/2,im.naturalWidth*k,im.naturalHeight*k)}else drawProc(d,g,n,n);
+  const D=g.getImageData(0,0,n,n).data,mean=[0,0,0];let eL=0,eR=0;for(let i=0;i<D.length;i+=4){mean[0]+=D[i];mean[1]+=D[i+1];mean[2]+=D[i+2];const x=(i/4)%n;if(x<n-1){const e=Math.abs(D[i]-D[i+4])+Math.abs(D[i+1]-D[i+5]);if(x<n/2)eL+=e;else eR+=e}}
+  bgInfoC={key,v:{mean:mean.map(v=>v/(n*n)),eL,eR}};return bgInfoC.v}
+function gpuBg(){const d=BGS.find(b=>b.id===ebg()),st=GPU.st,amt=S.bg==='blur'?S.bgBlur:S.depth,M=Math.max(W,H);let im=null;
+  if(d.u){im=imgs[d.u];if(!im){loadImg(d.u).then(()=>req(),()=>toast('That background could not load — check your internet'));return false}}else if(d.k==='img')im=d.img;
+  const key=d.id+'|'+W+'x'+H+'|'+S.bgBlur+'|'+(d.k==='blur'?amt+'|'+cur.id+'|'+(cur.bv||0)+'|'+(cur.mask?cur.mask.length:0):'');
+  if(st.bgKey===key)return true;
+  if(d.k==='blur'){const pre=GPU.tgt('pre',W,H,GPU.HF);GPU.run(GPU.PP,pre,{uSz:[W,H]},{tB:GPU.pool.base.tex,tA:GPU.pool.mask.tex});st.bgTex=GPU.blur(pre,Math.max(3,M/110*(.4+amt/45)),'pb',GPU.HF).tex;st.bgM=2;st.cs=[1,1]}
+  else{let t,post={blur:0};
+    if(im){let iw=im.naturalWidth,ih=im.naturalHeight,el=im;if(Math.max(iw,ih)>GPU.MAXT){const k=GPU.MAXT/Math.max(iw,ih),c=document.createElement('canvas');c.width=Math.round(iw*k);c.height=Math.round(ih*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);el=c;iw=c.width;ih=c.height}
+      t=GPU.upEl('bgimg',el,iw,ih);const k=Math.max(W/iw,H/ih);st.cs=[W/(iw*k),H/(ih*k)];st.bgM=0}
+    else{const c=document.createElement('canvas');c.width=W;c.height=H;post=drawProc(d,c.getContext('2d'),W,H);t=GPU.upEl('bgproc',c,W,H);st.bgM=1;st.cs=[1,1]}
+    const br=post.blur+S.bgBlur/100*M/55;
+    if(br>.5){let src=t;if(st.bgM===0){const c2=GPU.tgt('bgcov',W,H);GPU.run(GPU.PV,c2,{uSz:[W,H],uCs:st.cs},{tS:t.tex});src=c2}t=GPU.blur(src,br*.9,'bgb');st.bgM=1;st.cs=[1,1]}
+    st.bgTex=t.tex}
+  st.bgKey=key;return true}
+function compU(T,b,k,bi,dk,o,sx,sy){const pm=cur.pm||[128,128,128],gn=[0,1,2].map(c=>Math.max(.8,Math.min(1.25,1+(bi.mean[c]/Math.max(20,pm[c])-1)*k*.4)));
+  const shOn=S.shadow&&S.bg!=='none'&&dk!=='blur'&&b.y1<H*.97,ax=T.ax*sx,ay=T.ay*sy,ox=T.ox*sx,oy=T.oy*sy,srx=Math.max(12,(b.x1-b.x0)*T.s*.45)*sx,sry=srx*.14;
+  return{uMode:{i:1},uBgM:{i:GPU.st.bgM},uCs:GPU.st.cs,uBS:o.bs,uB0:o.b0,uA0:o.a0,uFull:o.full,uT:[ax,ay,ox,oy],uS:T.s,uGn:gn,uBo:cur.bo||[0,0,0],uBoOn:cur.bo&&k>0?1:0,uLw:k*.5,uSh:[ax+ox,ay+oy,srx,sry],uShOn:shOn?1:0}}
+function flushGPU(){raf=0;dirty=null;if(!cur)return;
+  if(ebg()!=='none'&&cur.maskState==='none'&&!replaying)ensureMask(cur);
+  let r=gpuRect;gpuRect=null;if(r){const x=Math.max(0,Math.floor(r.x)),y=Math.max(0,Math.floor(r.y)),x2=Math.min(W,Math.ceil(r.x+r.w)),y2=Math.min(H,Math.ceil(r.y+r.h));r=x2>x&&y2>y?{x,y,w:x2-x,h:y2-y}:null}
+  GPU.syncBase(cur,W,H,r);
+  let on=bgActive();
+  if(on){GPU.syncMask(cur,W,H);if(cur.needFit&&S.autofit&&S.bg!=='none'){if(autoFit()){cur.needFit=false;syncUI();setTimeout(()=>commit(),0)}}if(!gpuBg())on=false}
+  const P=GPU.pool,sg=GPU.sig(S,Math.max(W,H)),need=needOf(S);let src=P.base;
+  if(on){if(!cur.pm)cur.pm=pMean();const bi=bgInfo()||{mean:[128,128,128]},k=S.bg==='none'?0:S.blend/100,dk=(BGS.find(q=>q.id===ebg())||{}).k;
+    const C=GPU.tgt('comp',W,H);GPU.run(GPU.PC,C,compU(xf(),cur.mbox,k,bi,dk,{a0:0,b0:0,bs:[W,H],full:[W,H]},1,1),{tB:P.base.tex,tA:P.mask.tex,tG:GPU.st.bgTex});src=C}
+  const F=need.f?GPU.blur(src,sg.f,'f'):src,Mb=need.m?GPU.blur(src,sg.m,'m'):src,Lb=need.l?GPU.blur(src,sg.l,'l'):src;
+  GPU.st.M=Mb;GPU.st.L=Lb;GPU.st.on=on;
+  if(comparing)return;const c=GPU.canvas;if(c.width!==W||c.height!==H){c.width=W;c.height=H}
+  GPU.run(GPU.PF,null,GPU.finalU(S,{TS:[W,H],full:[W,H],flip:1,faces:cur.faces}),{tS:src.tex,tF:F.tex,tM:Mb.tex,tL:Lb.tex},W,H)}
+
 /* ---------- render loop ---------- */
 let dirty=null,raf=0,drawing=false,compLow=false;
 const uni=(a,r)=>{if(!a)return{...r};const x=Math.min(a.x,r.x),y=Math.min(a.y,r.y);return{x,y,w:Math.max(a.x+a.w,r.x+r.w)-x,h:Math.max(a.y+a.h,r.y+r.h)-y}};
 function req(r){if(!cur||replaying)return;dirty=uni(dirty,r||{x:0,y:0,w:W,h:H});if(!raf)raf=requestAnimationFrame(flush)}
-function flush(){raf=0;let r=dirty;dirty=null;if(!r||!cur)return;
+function flush(){if(GPU)return flushGPU();raf=0;let r=dirty;dirty=null;if(!r||!cur)return;
   let src=cur.base;
   if(ebg()!=='none'&&cur.maskState==='none'&&!replaying)ensureMask(cur);
   if(bgActive()){
@@ -660,7 +791,7 @@ let last=null,acc=0,T=null;
 function pt(e){const r=cv.getBoundingClientRect(),p={x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};return T?{x:T.ax+(p.x-T.ax-T.ox)/T.s,y:T.ay+(p.y-T.ay-T.oy)/T.s}:p}
 function brushR(){return bsize*W/cv.getBoundingClientRect().width/(T?T.s:1)}
 function bounds(p,R,m=0){return{x0:Math.max(0,Math.floor(p.x-R-m)),x1:Math.min(W-1,Math.ceil(p.x+R+m)),y0:Math.max(0,Math.floor(p.y-R-m)),y1:Math.min(H-1,Math.ceil(p.y+R+m))}}
-function touched(x0,y0,x1,y1){if(replaying)return;x0-=2;y0-=2;x1+=3;y1+=3;
+function touched(x0,y0,x1,y1){if(replaying)return;x0-=2;y0-=2;x1+=3;y1+=3;if(GPU)gpuRect=uni(gpuRect,{x:x0,y:y0,w:x1-x0,h:y1-y0});
   if(T){const X0=T.ax+(x0-T.ax)*T.s+T.ox,Y0=T.ay+(y0-T.ay)*T.s+T.oy,X1=T.ax+(x1-T.ax)*T.s+T.ox,Y1=T.ay+(y1-T.ay)*T.s+T.oy,r={x:X0-2,y:Y0-2,w:X1-X0+4,h:Y1-Y0+4};compRect=uni(compRect,r);req(r)}
   else req({x:x0,y:y0,w:x1-x0,h:y1-y0})}
 const mb=()=>getB(cur.base,{m:1}).m;
@@ -699,8 +830,8 @@ function moveCur(e){if(tab!=='retouch'||e.pointerType==='touch'&&!drawing){curEl
 
 /* ---------- compare ---------- */
 const cmp=$('#cmp');
-function cmpOn(e){if(!cur)return;e.preventDefault();comparing=true;cx.putImageData(cur.ref.width===W&&cur.ref.height===H?cur.ref:cur.base,0,0);$('#badge').style.display='block'}
-function cmpOff(){if(!comparing)return;comparing=false;cx.putImageData(out,0,0);$('#badge').style.display='none'}
+function cmpOn(e){if(!cur)return;e.preventDefault();comparing=true;const im=cur.ref.width===W&&cur.ref.height===H?cur.ref:cur.base;if(GPU)GPU.raw(im,W,H);else cx.putImageData(im,0,0);$('#badge').style.display='block'}
+function cmpOff(){if(!comparing)return;comparing=false;if(GPU)req();else cx.putImageData(out,0,0);$('#badge').style.display='none'}
 cmp.addEventListener('pointerdown',cmpOn);['pointerup','pointerleave','pointercancel'].forEach(t=>cmp.addEventListener(t,cmpOff));
 cmp.addEventListener('keydown',e=>{if(e.key===' '||e.key==='Enter')cmpOn(e)});cmp.addEventListener('keyup',cmpOff);
 
@@ -724,10 +855,10 @@ function stats(){const n=320,c=document.createElement('canvas'),k=n/Math.max(W,H
   return{mr:r/N,mg:gg/N,mb:b/N,p2:pc(.02),p50:pc(.5),p98:pc(.98),skin:sk/N,noise:nn?nz/nn:0}}
 const cl=(v,a,b)=>Math.max(a,Math.min(b,Math.round(v)));
 const keepBg=()=>Object.fromEntries(BGK.map(k=>[k,S[k]]));
-function hdPreset(t){const dn=cl((t.noise-2)*9+22,15,70);return{denoise:dn,hdr:style==='moody'?50:style==='bright'?30:38,sharpen:cl(30+dn*.25,30,55),clarity:style==='glam'?15:22}}
+function hdPreset(t){const dn=cl((t.noise-2)*9+22,15,60);return{denoise:dn,hdr:style==='moody'?45:style==='bright'?25:30,sharpen:cl(30+dn*.25,30,55),clarity:style==='glam'?15:22}}
 function localAuto(){const t=stats();S=cur.S={...DEF,...keepBg(),filter:S.filter,fstr:S.fstr,...hdPreset(t)};
   S.exposure=cl((.48-t.p50)*110,-35,40);S.contrast=cl((.86-(t.p98-t.p2))*45,-10,22);S.shadows=t.p2<.06?14:4;S.highlights=t.p98>.97?-16:0;
-  S.warmth=cl((t.mb-t.mr)*.25+2,-20,15);S.vibrance=6;S.saturation=0;S.grain=5;S.smooth=t.skin>.03?24:0;if(S.bg==='none'&&t.skin>.03)S.depth=style==='glam'?45:style==='moody'?40:30;
+  S.warmth=cl((t.mb-t.mr)*.25+2,-20,15);S.vibrance=6;S.saturation=0;S.grain=5;S.smooth=t.skin>.03?26:0;S.glow=t.skin>.02?35:0;S.shadows+=8;
   if(style==='glam'){S.smooth=t.skin>.03?45:0;S.vignette=14;S.contrast+=6}if(style==='bright'){S.exposure+=12;S.shadows+=10;S.fade=6}if(style==='moody'){S.exposure-=8;S.contrast+=10;S.vignette=28;S.saturation-=10}
   cur.faces=[];return'Enhanced on device: noise cleaned, HDR detail, sharpness, light and skin.'}
 function smallBlob(){const k=Math.min(1,768/Math.max(W,H)),c=document.createElement('canvas');c.width=Math.round(W*k);c.height=Math.round(H*k);c.getContext('2d').drawImage(idCanvas(cur.base),0,0,c.width,c.height);return new Promise(r=>c.toBlob(r,'image/jpeg',.85))}
@@ -735,13 +866,13 @@ async function cloudAuto(sample){const img=await smallBlob(),t=stats();
   const prompt=`You are an expert photo retoucher doing a one-tap "auto enhance" like the Facetune app. Look at the attached photo and decide edits. Requested style: ${style} (natural = subtle true-to-life; glam = polished beauty look, more smoothing and glow; bright = airy, lifted exposure and shadows; moody = deeper, contrasty, cinematic).
 Measured stats (0-1): median luminance ${t.p50.toFixed(2)}, 2nd pct ${t.p2.toFixed(2)}, 98th pct ${t.p98.toFixed(2)}; mean RGB ${t.mr|0},${t.mg|0},${t.mb|0}; sensor noise index ${t.noise.toFixed(1)} (2 = clean, 6+ = noisy).
 Return ONLY a JSON object:
-{"faces":[{"x":0,"y":0,"w":0,"h":0}],"adjust":{"exposure":0,"brightness":0,"contrast":0,"highlights":0,"shadows":0,"warmth":0,"tint":0,"saturation":0,"vibrance":0,"vignette":0,"fade":0},"hd":{"hdr":35,"denoise":30,"sharpen":35,"clarity":20},"smooth":0,"depth":0,"filter":"none","filterStrength":60,"note":""}
-Rules: faces = tight boxes around every clearly visible human face (forehead to chin), normalised 0-1 to image width/height, x,y = top-left; empty array if none. adjust values range -100..100 (vignette, fade 0..100); keep them modest (mostly within ±35) and fix problems: exposure, colour casts (warmth: + is warmer, tint: + is magenta), flat contrast, dark shadows. hd values 0..100: hdr = local tone mapping (25-55 typical), denoise from the noise index (15-70), sharpen 30-60, clarity 10-30. smooth = skin smoothing 0..80: 0 if no faces; natural 18-30; glam 40-55. depth = DSLR-style background blur 0..70 for portraits of people (25-45), 0 for landscapes, documents or group scenes where the background matters. filter = one of ${FIL.map(f=>f.id).join(', ')}; use "none" unless a filter clearly suits the style. note = one short friendly English sentence saying what you improved.`;
+{"faces":[{"x":0,"y":0,"w":0,"h":0}],"adjust":{"exposure":0,"brightness":0,"contrast":0,"highlights":0,"shadows":0,"warmth":0,"tint":0,"saturation":0,"vibrance":0,"vignette":0,"fade":0},"hd":{"hdr":35,"denoise":30,"sharpen":35,"clarity":20},"smooth":0,"glow":0,"depth":0,"filter":"none","filterStrength":60,"note":""}
+Rules: faces = tight boxes around every clearly visible human face (forehead to chin), normalised 0-1 to image width/height, x,y = top-left; empty array if none. adjust values range -100..100 (vignette, fade 0..100); keep them modest (mostly within ±35) and fix problems: exposure, colour casts (warmth: + is warmer, tint: + is magenta), flat contrast, dark shadows. hd values 0..100: hdr = local tone mapping (25-55 typical), denoise from the noise index (15-70), sharpen 30-60, clarity 10-30. smooth = skin smoothing 0..80: 0 if no faces; natural 18-30; glam 40-55. glow = face/skin brightening 0..60 (25-40 for most portraits, 0 if no people). depth = artificial background blur 0..40; keep 0 unless it is a single close-up headshot with a distracting background (then 15-25) — never for group, couple, full-body or indoor scene photos. filter = one of ${FIL.map(f=>f.id).join(', ')}; use "none" unless a filter clearly suits the style. note = one short friendly English sentence saying what you improved.`;
   const v=await sample.json(prompt,{images:[img],modelTier:'default'});
   const A=(v&&v.adjust)||{},Hd=(v&&v.hd)||{};S=cur.S={...DEF,...keepBg(),...hdPreset(t)};
   ADJ.forEach(([k,,a,b])=>{if(typeof A[k]==='number')S[k]=cl(A[k],a,b)});
   ['hdr','denoise','sharpen','clarity'].forEach(k=>{if(typeof Hd[k]==='number')S[k]=cl(Hd[k],0,100)});
-  S.smooth=cl(+v.smooth||0,0,80);S.grain=5;if(S.bg==='none')S.depth=cl(+v.depth||0,0,70);S.filter=FIL.some(f=>f.id===v.filter)?v.filter:'none';S.fstr=cl(+v.filterStrength||60,0,100);
+  S.smooth=cl(+v.smooth||0,0,80);S.glow=cl(+v.glow||0,0,60);S.grain=5;if(S.bg==='none')S.depth=cl(+v.depth||0,0,40);S.filter=FIL.some(f=>f.id===v.filter)?v.filter:'none';S.fstr=cl(+v.filterStrength||60,0,100);
   cur.faces=(Array.isArray(v.faces)?v.faces:[]).filter(f=>f&&[f.x,f.y,f.w,f.h].every(n=>typeof n==='number'&&n>=0&&n<=1.2)&&f.w>.01&&f.h>.01).slice(0,8);
   return String(v.note||'Photo enhanced.')}
 $('#aiBtn').onclick=async()=>{if(!cur)return toast('Choose a photo first');const btn=$('#aiBtn'),start=photos.indexOf(cur);
@@ -778,7 +909,7 @@ function upRows(L,lw,lh,Wf,a0,n,kx,ky){const o=new Uint8ClampedArray(Wf*n*4),xi=
       for(let c=0;c<3;c++)o[q+c]=(L[p0+c]*(1-fx)+L[p1+c]*fx)*(1-fy)+(L[p2+c]*(1-fx)+L[p3+c]*fx)*fy;o[q+3]=255}}
   return o}
 function loadImgW(u,w){const key=u+'@'+w;return imgP[key]||(imgP[key]=new Promise((res,rej)=>{const im=new Image();im.crossOrigin='anonymous';im.onload=()=>res(im);im.onerror=()=>{delete imgP[key];rej()};im.src=uUrl(u,w)}))}
-function outDims(P,scale){const k0=P.iw/P.w0;let w=Math.round(P.base.width*k0),h=Math.round(P.base.height*k0);const sc=Math.min(scale,Math.sqrt(MAXPX/(w*h)));return{w:Math.round(w*sc),h:Math.round(h*sc),sc}}
+function outDims(P,scale){const k0=P.iw/P.w0;let w=Math.round(P.base.width*k0),h=Math.round(P.base.height*k0);let sc=Math.min(scale,Math.sqrt(MAXPX/(w*h)));if(GPU)sc=Math.min(sc,(GPU.MAXT-8)/Math.max(w,h));return{w:Math.round(w*sc),h:Math.round(h*sc),sc}}
 async function exportFull(P,scale,prog){
   flushNow();
   const pw=W,ph=H,bgOn=bgActive(),lowSrc=bgOn&&comp?comp:P.base,need=needOf(S),lowB=getB(lowSrc,{m:1,l:need.l}),bgLow=bgOn?getBg():null,Tp=xf(),Sx={...S};
@@ -827,6 +958,57 @@ async function exportFull(P,scale,prog){
     return{blob:enc.finish(),w:Wf,h:Hf}}
   finally{replaying=false;tool=keep.tool;bstr=keep.bstr;cur=P;S=P.S;comp=null;bgC.key=null;setDims();req()}}
 
+
+/* ---------- GPU export: tiles rendered on the graphics chip, JPEG encoded in parallel workers ---------- */
+let EP=null;
+async function encPool(){if(EP)return EP;const src=await (await fetch('vendor/jpegstream.js')).text();
+  const url=URL.createObjectURL(new Blob([src+'\nlet E=null;onmessage=e=>{const d=e.data;try{if(!E)E=new self.JpegStream(d.q);const s=E.segment(d.w,d.data,d.rows);postMessage({i:d.i,s},[s.buffer])}catch(err){postMessage({i:d.i,err:String(err)})}};'],{type:'text/javascript'}));
+  const n=Math.max(2,Math.min(4,(navigator.hardwareConcurrency||4)-1)),ws=[],cb={};let rr=0;
+  for(let i=0;i<n;i++){const w=new Worker(url);w.onmessage=e=>{const f=cb[e.data.i];delete cb[e.data.i];if(f)e.data.err?f.rej(new Error(e.data.err)):f.res(e.data.s)};w.onerror=e=>{Object.keys(cb).forEach(k=>{cb[k].rej(new Error('encoder'));delete cb[k]})};ws.push(w)}
+  EP={n,seg:(i,w,data,rows)=>new Promise((res,rej)=>{cb[i]={res,rej};ws[rr++%n].postMessage({i,w,data,rows,q:95},[data.buffer])})};return EP}
+async function replayFull(P,sc,prog){const full0=await decodeFull(P.file,sc);const Q={...P,base:full0,ref:full0,mask:null,maskState:'none',hist:[],needFit:false};const hasRestore=P.ops.some(o=>o.t==='restore');if(hasRestore)Q.ref=mk(new Uint8ClampedArray(full0.data),full0.width,full0.height);
+  const keep={cur,W,H,tool,bstr};replaying=true;cur=Q;W=full0.width;H=full0.height;
+  try{let n=0;for(const op of P.ops){if(op.t==='geo'){Q.base=geoArr(Q.base,op.k,op.a,op.b);Q.ref=hasRestore?geoArr(Q.ref,op.k,op.a,op.b):Q.base;W=Q.base.width;H=Q.base.height}
+      else if(op.t==='end'){blurs.delete(Q.base);if(++n%3===0){prog('Re-applying retouch at full resolution…');await tick()}}
+      else{bstr=op.s;tool=op.t;T=null;if(op.t==='warp')warp({x:op.ax*W,y:op.ay*H},{x:op.bx*W,y:op.by*H},op.r*W);else dab({x:op.x*W,y:op.y*H},op.r*W)}}
+    blurs.delete(Q.base);return Q.base}
+  finally{replaying=false;cur=keep.cur;W=keep.W;H=keep.H;tool=keep.tool;bstr=keep.bstr}}
+async function exportGPU(P,scale,prog){
+  flushGPU();const gl=GPU.gl,pw=W,ph=H,on=!!GPU.st.on,Sx={...S},need=needOf(S),Mtex=GPU.st.M.tex,Ltex=GPU.st.L.tex,faces=P.faces.slice();
+  let CU=null;if(on){const bi=bgInfo()||{mean:[128,128,128]},k=S.bg==='none'?0:S.blend/100,dk=(BGS.find(q=>q.id===ebg())||{}).k;CU={T:xf(),b:cur.mbox,k,bi,dk}}
+  const od=outDims(P,scale);let Wf,Hf,rows,srcImg=null;
+  prog('Loading the original photo…');
+  if(P.ops.some(o=>o.t!=='geo'&&o.t!=='end')){const full=await replayFull(P,od.sc,prog);Wf=full.width;Hf=full.height;rows=(r0,r1)=>GPU.up('xsrc',full.data.subarray(r0*Wf*4,r1*Wf*4),Wf,r1-r0)}
+  else{try{srcImg=await createImageBitmap(P.file)}catch(e){srcImg=await decodeImg(P.file)}const iw=srcImg.width||srcImg.naturalWidth,ih=srcImg.height||srcImg.naturalHeight,sc=od.sc;
+    let w=Math.round(iw*sc),h=Math.round(ih*sc),Mx=new DOMMatrix().scaleSelf(sc,sc);
+    for(const op of P.ops){if(op.t!=='geo')continue;let m;
+      if(op.k==='rot'){m=+op.a>0?new DOMMatrix([0,1,-1,0,h,0]):new DOMMatrix([0,-1,1,0,0,w]);[w,h]=[h,w]}
+      else if(op.k==='flip')m=op.a==='h'?new DOMMatrix([-1,0,0,1,w,0]):new DOMMatrix([1,0,0,-1,0,h]);
+      else{let tw=w,th=Math.round(w*op.b/op.a);if(th>h){th=h;tw=Math.round(h*op.a/op.b)}m=new DOMMatrix([1,0,0,1,-Math.round((w-tw)/2),-Math.round((h-th)/2)]);w=tw;h=th}
+      Mx=m.multiply(Mx)}
+    Wf=w;Hf=h;const rc=document.createElement('canvas');
+    rows=(r0,r1)=>{rc.width=Wf;rc.height=r1-r0;const g=rc.getContext('2d');g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';g.setTransform(1,0,0,1,0,-r0);g.transform(Mx.a,Mx.b,Mx.c,Mx.d,Mx.e,Mx.f);g.drawImage(srcImg,0,0);return GPU.upEl('xsrc',rc,Wf,r1-r0)}}
+  const sx=Wf/pw,sy=Hf/ph;let U=null,bgTex=null;
+  if(on){U=compU(CU.T,CU.b,CU.k,CU.bi,CU.dk,{a0:0,b0:0,bs:[1,1],full:[Wf,Hf]},sx,sy);bgTex=GPU.st.bgTex;
+    if(GPU.st.bgM===0){const d=BGS.find(q=>q.id===ebg());let im=d.u?imgs[d.u]:d.img;if(d.u){try{im=await loadImgW(d.u,Math.min(GPU.MAXT,6000,Math.round(Math.max(Wf,Hf)*1.1)))}catch(e){}}
+      let iw=im.naturalWidth,ih=im.naturalHeight,el=im;if(Math.max(iw,ih)>GPU.MAXT){const k=GPU.MAXT/Math.max(iw,ih),c=document.createElement('canvas');c.width=Math.round(iw*k);c.height=Math.round(ih*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);el=c;iw=c.width;ih=c.height}
+      bgTex=GPU.upEl('bgimgX',el,iw,ih).tex;const k=Math.max(Wf/iw,Hf/ih);U.uCs=[Wf/(iw*k),Hf/(ih*k)]}}
+  const sgf=GPU.sig(Sx,Math.max(Wf,Hf)).f,mg=Math.ceil(sgf*3)+2,mcu=Math.ceil(Wf/8),BH=8*Math.max(1,Math.min(Math.floor(65535/mcu),Math.floor(3e6/Wf/8)));
+  const JS=await jpegLib(),hdr=new JS(95).header(Wf,Hf,mcu*BH/8),enc=await encPool(),segs=[],fly=[];const nb=Math.ceil(Hf/BH);
+  for(let y0=0,bi=0;y0<Hf;y0+=BH,bi++){const nr=Math.min(BH,Hf-y0),a0=Math.max(0,y0-mg),a1=Math.min(Hf,y0+nr+mg),n=a1-a0;let r0=a0,r1=a1;
+    if(on&&(U.uS!==1||U.uT[2]||U.uT[3])){const s=U.uS,ay=U.uT[1],oy=U.uT[3];r0=Math.max(0,Math.floor(ay+(a0-ay-oy)/s)-2);r1=Math.min(Hf,Math.ceil(ay+(a1-ay-oy)/s)+2);if(r1<=r0)r1=Math.min(Hf,r0+2)}
+    const S0=rows(r0,r1),C=GPU.tgt('xcomp',Wf,n);
+    GPU.run(GPU.PC,C,on?{...U,uA0:a0,uB0:r0,uBS:[Wf,r1-r0]}:{uMode:{i:0},uA0:a0,uB0:r0,uBS:[Wf,r1-r0],uFull:[Wf,Hf]},{tB:S0.tex,tA:(GPU.pool.mask||S0).tex,tG:on?bgTex:S0.tex});
+    const F=need.f?GPU.blur(C,sgf,'xf'):C,O=GPU.tgt('xout',Wf,nr);
+    GPU.run(GPU.PF,O,GPU.finalU(Sx,{TS:[Wf,n],full:[Wf,Hf],mg:y0-a0,a0,faces}),{tS:C.tex,tF:F.tex,tM:Mtex,tL:Ltex});
+    const px=new Uint8Array(Wf*nr*4);gl.bindFramebuffer(gl.FRAMEBUFFER,O.fbo);gl.readPixels(0,0,Wf,nr,gl.RGBA,gl.UNSIGNED_BYTE,px);
+    const k=bi;fly.push(enc.seg(k,Wf,px,nr).then(s=>{segs[k]=s}));if(fly.length>=enc.n*2)await fly.shift();
+    prog(`Rendering ${Wf}×${Hf} (${(Wf*Hf/1e6).toFixed(1)} MP)… ${Math.round((bi+1)/nb*100)}%`);await tick()}
+  await Promise.all(fly);if(srcImg&&srcImg.close)srcImg.close();
+  const parts=[hdr];segs.forEach((sg,i)=>{parts.push(sg);if(i<segs.length-1)parts.push(new Uint8Array([0xFF,0xD0+(i%8)]))});parts.push(new Uint8Array([0xFF,0xD9]));
+  ['xsrc','xcomp','xout','bgimgX'].forEach(n=>{const t=GPU.pool[n];if(t){gl.deleteTexture(t.tex);if(t.fbo)gl.deleteFramebuffer(t.fbo);delete GPU.pool[n]}});
+  req();return{blob:new Blob(parts,{type:'image/jpeg'}),w:Wf,h:Hf}}
+
 /* ---------- AI Studio (generative) ---------- */
 $('#ocats').onclick=e=>{const b=e.target.closest('[data-oc]');if(!b)return;ocat=b.dataset.oc;$$('[data-oc]').forEach(x=>x.classList.toggle('on',x===b));studioLists()};
 $('#scats').onclick=e=>{const b=e.target.closest('[data-sc]');if(!b)return;scat=b.dataset.sc;$$('[data-sc]').forEach(x=>x.classList.toggle('on',x===b));studioLists()};
@@ -869,7 +1051,7 @@ async function renderAll(list,scale){const keep=photos.indexOf(cur),files=[],d=n
   const stamp=`roop-${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}-${String(d.getHours()).padStart(2,'0')}${String(d.getMinutes()).padStart(2,'0')}`;
   cmpOff();
   for(const [n,P] of list.entries()){const pre=list.length>1?`Photo ${n+1} of ${list.length}: `:'';busy(pre+'Preparing…');select(photos.indexOf(P));await ready(P);select(photos.indexOf(P));
-    const r=await exportFull(P,scale,t=>busy(pre+t));files.push({file:new File([r.blob],`${stamp}-${n+1}.jpg`,{type:'image/jpeg'}),w:r.w,h:r.h})}
+    const r=GPU?await exportGPU(P,scale,t=>busy(pre+t)).catch(e=>{console.error(e);return exportFull(P,scale,t=>busy(pre+t))}):await exportFull(P,scale,t=>busy(pre+t));files.push({file:new File([r.blob],`${stamp}-${n+1}.jpg`,{type:'image/jpeg'}),w:r.w,h:r.h})}
   select(keep);busy(null);return files}
 const sheet=$('#sheet'),box=$('#sheetBox');
 function closeSheet(){sheet.classList.remove('on');$$('#sheetBox img').forEach(i=>URL.revokeObjectURL(i.src))}
