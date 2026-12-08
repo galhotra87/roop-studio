@@ -177,7 +177,7 @@ details.key summary{font-weight:700;cursor:pointer;min-height:28px}
     <p class="sm">Save renders at full camera resolution or Pro 2× (up to 50 MP) with every edit re-applied to the original pixels, as a high-quality camera-style JPEG.</p>
     <button class="lnk" id="goUltra">Save in AI Ultra (up to 50 MP) →</button><br>
     <button class="lnk" id="resetAll">Reset all edits on this photo</button>
-    <p class="sm">App version 14</p>
+    <p class="sm">App version 15</p>
   </div>
   <div class="pane" data-pane="studio">
     <h2>Outfit</h2>
@@ -989,16 +989,23 @@ async function cloudFree(P,pre){busy(pre+'Preparing photo…');
   const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(im,0,0,c.width,c.height);const up=await canvasBlob(c,'image/jpeg',.95);
   if(!GC)GC=await import('./vendor/gradio-client.js');busy(pre+'Connecting to the free AI…');
   const client=await GC.Client.connect('sczhou/CodeFormer'),factor=Math.max(im.naturalWidth,im.naturalHeight)>2600?1:2;
-  const job=client.submit('/inference',[GC.handle_file(new File([up],'photo.jpg',{type:'image/jpeg'})),true,true,true,factor,.7]);let out=null;
+  const job=client.submit('/inference',[GC.handle_file(new File([up],'photo.jpg',{type:'image/jpeg'})),true,true,true,factor,.88]);let out=null;
   for await(const m of job){if(m.type==='status'){if(m.stage==='error')throw new Error(m.message||'The free AI returned an error');
       busy(pre+(m.position!=null&&m.position>0?`Waiting in the free AI queue — position ${m.position+1}${m.eta?`, about ${Math.round(m.eta)}s`:''}…`:'Free cloud AI is restoring faces and detail…'))}
     else if(m.type==='data'){out=m.data;break}}
   const f=out&&out[0];if(!f||!f.url)throw new Error('No image came back from the free AI');
-  busy(pre+'Downloading the result…');const res=await (await fetch(f.url)).blob(),im2=await decodeImg(res);
+  busy(pre+'Downloading the result…');const raw=await (await fetch(f.url)).blob(),ai=await decodeImg(raw);
+  /* keep it natural: match the original's colour/brightness and mix back 25% of the real photo texture */
+  busy(pre+'Blending with your original for a natural look…');const ow=ai.naturalWidth,oh=ai.naturalHeight,mc=document.createElement('canvas');mc.width=ow;mc.height=oh;const mg=mc.getContext('2d',{willReadFrequently:true});mg.imageSmoothingQuality='high';
+  const meanOf=el=>{const t=document.createElement('canvas');t.width=64;t.height=64;const tg=t.getContext('2d',{willReadFrequently:true});tg.drawImage(el,0,0,64,64);const d=tg.getImageData(0,0,64,64).data,m=[0,0,0];for(let i=0;i<d.length;i+=4){m[0]+=d[i];m[1]+=d[i+1];m[2]+=d[i+2]}return m.map(v=>v/4096)};
+  const mo=meanOf(im),ma=meanOf(ai),gn=[0,1,2].map(c=>Math.max(.85,Math.min(1.15,mo[c]/Math.max(1,ma[c]))));
+  mg.drawImage(im,0,0,ow,oh);const od=mg.getImageData(0,0,ow,oh);mg.drawImage(ai,0,0);const ad=mg.getImageData(0,0,ow,oh),A=ad.data,O=od.data;
+  for(let i=0;i<A.length;i+=4){A[i]=A[i]*gn[0]*.75+O[i]*.25;A[i+1]=A[i+1]*gn[1]*.75+O[i+1]*.25;A[i+2]=A[i+2]*gn[2]*.75+O[i+2]*.25}
+  mg.putImageData(ad,0,0);const res=await canvasBlob(mc,'image/jpeg',.95),im2=await decodeImg(res);
   P.bv=(P.bv||0)+1;P.file=res;P.ops=[];P.iw=im2.naturalWidth;P.ih=im2.naturalHeight;P.base=toBase(im2,P.iw,P.ih);P.w0=P.base.width;P.ref=copyID(P.base);P.faces=[];dropMask(P);P.thumb=thumbOf(P.base)}
 $('#aiBtn').onclick=async()=>{if(cur&&engine==='hf'){const start=photos.indexOf(cur),list=sync&&photos.length>1?photos.slice():[cur];$('#aiBtn').disabled=true;let ok=0,err='';
     for(const [n,P] of list.entries()){const pre=list.length>1?`Photo ${n+1} of ${list.length}: `:'';select(photos.indexOf(P));try{const keepBgS=Object.fromEntries(BGK.map(k=>[k,P.S[k]]));await cloudFree(P,pre);setDims();bgC.key=null;
-        localAuto();Object.assign(S,keepBgS,{sharpen:0,denoise:0,hdr:0,clarity:0,smooth:S.smooth?14:0,contrast:Math.min(S.contrast,6),vibrance:3,grain:3});syncUI();req();commit('geo',{noSync:true});renderStrip();ok++}catch(e){console.error(e);err=String(e&&e.message||e)}}
+        localAuto();Object.assign(S,keepBgS,{sharpen:0,denoise:0,hdr:0,clarity:0,smooth:0,contrast:Math.min(S.contrast,3),vibrance:0,saturation:0,warmth:0,dehaze:0,grain:3});syncUI();req();commit('geo',{noSync:true});renderStrip();ok++}catch(e){console.error(e);err=String(e&&e.message||e)}}
     select(start);busy(null);$('#aiBtn').disabled=false;const nt=$('#aiNote');
     nt.textContent=ok?`Free cloud AI done: faces restored with CodeFormer, background detail rebuilt and resolution raised to ${cur.iw}×${cur.ih}, plus a light professional finish. Hold compare to see the original; Undo restores it.`:'Free cloud AI did not respond ('+err.slice(0,140)+'). It may be busy — try again in a minute, or use On-phone AI.';nt.classList.add('on');return}
   if(cur&&engine==='hd'){const start=photos.indexOf(cur),list=sync&&photos.length>1?photos.slice():[cur];$('#aiBtn').disabled=true;let ok=0,err='';
