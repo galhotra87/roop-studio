@@ -165,6 +165,7 @@ details.key summary{font-weight:700;cursor:pointer;min-height:28px}
     <button class="big" id="aiBtn"><svg viewBox="0 0 24 24"><path d="M12 2l2.2 6.3L20 10l-5.8 1.7L12 18l-2.2-6.3L4 10l5.8-1.7zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg><span id="aiLbl">AI Auto Enhance</span></button>
     <div class="chips" id="engines"><button class="chip" data-e="hf">Free cloud AI (best)</button><button class="chip" data-e="hd">On-phone AI</button><button class="chip" data-e="device">Quick</button><button class="chip" data-e="cloud">Gemini (paid)</button></div>
     <p class="sm" id="engNote"></p>
+    <details class="key" id="hfBox"><summary>Free Hugging Face token (makes Free cloud AI work reliably)</summary><p class="sm">The free AI runs on Hugging Face “ZeroGPU”, which gives anonymous visitors little or no GPU time. A free Hugging Face account gets a daily allowance. 1) Sign up free at <a href="https://huggingface.co/join" target="_blank" rel="noopener">huggingface.co/join</a> 2) Open <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener">huggingface.co/settings/tokens</a> → Create new token → type “Read” → copy 3) Paste it here. It stays only on this phone.</p><input class="fld" id="hfKey" type="password" autocomplete="off" placeholder="Paste hf_… token"></details>
     <div class="chips" id="styles"></div>
     <div class="note" id="aiNote"></div>
     <div class="row" id="aiStrRow" style="display:none"><label for="aiStr">AI strength (Natural ↔ Strong)</label><output id="aiStrO">75</output><input type="range" min="0" max="100" id="aiStr"></div><p class="sm" id="aiInfo" style="display:none"></p>
@@ -180,7 +181,7 @@ details.key summary{font-weight:700;cursor:pointer;min-height:28px}
     <p class="sm">Save renders at full camera resolution or Pro 2× (up to 50 MP) with every edit re-applied to the original pixels, as a high-quality camera-style JPEG.</p>
     <button class="lnk" id="goUltra">Save in AI Ultra (up to 50 MP) →</button><br>
     <button class="lnk" id="resetAll">Reset all edits on this photo</button>
-    <p class="sm">App version 16</p>
+    <p class="sm">App version 17</p>
   </div>
   <div class="pane" data-pane="studio">
     <h2>Outfit</h2>
@@ -894,10 +895,11 @@ Rules: faces = tight boxes around every clearly visible human face (forehead to 
   cur.faces=(Array.isArray(v.faces)?v.faces:[]).filter(f=>f&&[f.x,f.y,f.w,f.h].every(n=>typeof n==='number'&&n>=0&&n<=1.2)&&f.w>.01&&f.h>.01).slice(0,8);
   return String(v.note||'Photo enhanced.')}
 let engine=ls.get('roop.engine3')||'hf';
-function engUI(){$$('[data-e]').forEach(b=>b.classList.toggle('on',b.dataset.e===engine));const k=!!($('#apiKey').value||'').trim();
+function engUI(){$$('[data-e]').forEach(b=>b.classList.toggle('on',b.dataset.e===engine));{const hb=document.getElementById('hfBox');if(hb){hb.style.display=engine==='hf'?'':'none';if(engine==='hf'&&!(ls.get('roop.hf')||''))hb.open=true}}const k=!!($('#apiKey').value||'').trim();
   $('#engNote').innerHTML=engine==='cloud'?(k?'Uses Google Gemini 3 Pro Image — a full professional retouch at up to 4K. Billed to your Gemini key per photo. Undo brings the original back.':'Needs your Gemini API key — <a href="#" id="goKey">add it in AI Studio → settings</a>.'):engine==='hf'?'Model: CodeFormer face restore + Real-ESRGAN detail (free, on a Hugging Face cloud GPU). Blurry and hazy faces become sharp and noise is removed; the result is never smaller than your original. Takes about 20–90 s — if it finishes instantly, it did not run. After it runs, the note shows exactly which model ran, sizes and time. Photos are processed on Hugging Face servers.':engine==='hd'?'Runs three AI models on your phone: face detection + GPEN face restore (sharp, clean faces even in low light), Real-ESRGAN detail rebuild and 4× upscale, then a professional retouch with dehaze. Free; the AI (~125 MB) downloads once and stays on the phone.':'Instant tone, sharpness and skin fixes only — no AI detail rebuild.';
   const g=$('#goKey');if(g)g.onclick=e=>{e.preventDefault();$('[data-t=studio]').click();$('#keyBox').open=true;$('#apiKey').focus()}}
 $('#engines').onclick=e=>{const b=e.target.closest('[data-e]');if(!b)return;engine=b.dataset.e;ls.set('roop.engine3',engine);engUI();prewarm()};
+$('#hfKey').value=ls.get('roop.hf')||'';$('#hfKey').onchange=e=>{ls.set('roop.hf',e.target.value.trim());toast('Hugging Face token saved on this phone')};
 $('#apiKey').addEventListener('input',engUI);engUI();
 function retouchPrompt(){const sty={natural:'',glam:' Give it a polished editorial beauty finish while staying realistic.',bright:' Keep the overall mood bright and airy.',moody:' Give it a slightly deeper, cinematic tonal mood.'}[style]||'';
   return `Retouch this photograph exactly like a world-class professional photo retoucher working in Lightroom and Photoshop for a high-end client.
@@ -996,13 +998,20 @@ async function cloudFree(P,pre){const t0=performance.now();busy(pre+'Preparing p
   const im=await decodeImg(src),iw=im.naturalWidth,ih=im.naturalHeight,k=Math.min(1,1500/Math.max(iw,ih),1100/Math.min(iw,ih)),c=document.createElement('canvas');c.width=Math.round(iw*k);c.height=Math.round(ih*k);
   const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(im,0,0,c.width,c.height);const up=await canvasBlob(c,'image/jpeg',.95);
   if(!GC)GC=await import('./vendor/gradio-client.js');busy(pre+'Connecting to the free AI (Hugging Face)…');
-  const client=await GC.Client.connect('sczhou/CodeFormer');
-  const job=client.submit('/inference',[GC.handle_file(new File([up],'photo.jpg',{type:'image/jpeg'})),true,true,true,2,.8]);let out=null;
-  for await(const m of job){if(m.type==='status'){if(m.stage==='error')throw new Error(m.message||'The free AI returned an error');
-      const el=Math.round((performance.now()-t0)/1000);busy(pre+(m.position!=null&&m.position>0?`Waiting in the free AI queue — position ${m.position+1}${m.eta?`, about ${Math.round(m.eta)}s`:''}… (${el}s)`:`CodeFormer AI is restoring faces and Real-ESRGAN is rebuilding detail… ${el}s`))}
-    else if(m.type==='data'){out=m.data;break}}
-  const f=out&&out[0];if(!f||!f.url)throw new Error('No image came back from the free AI');
-  busy(pre+'Downloading the result…');const raw=await (await fetch(f.url)).blob(),ai=await decodeImg(raw);
+  const tok=(ls.get('roop.hf')||'').trim(),log=[];let client;
+  try{client=await GC.Client.connect('sczhou/CodeFormer',tok?{token:tok}:{})}catch(e){throw new Error('Could not connect to the Hugging Face server: '+(e&&e.message||e))}
+  const job=client.submit('/inference',[GC.handle_file(new File([up],'photo.jpg',{type:'image/jpeg'})),true,true,true,2,.8]);let out=null,errMsg='';
+  for await(const m of job){log.push([m.type,m.stage||'',(m.message||m.status&&m.status.message||'')].join(':').slice(0,140));
+    const st=m.type==='status'?m:(m.status||null);
+    if(st&&st.stage==='error'){errMsg=st.message||'error';break}
+    if(m.type==='unexpected_error'){errMsg=(m.status&&m.status.message)||m.message||'unexpected error';break}
+    if(m.type==='status'){const el=Math.round((performance.now()-t0)/1000);busy(pre+(m.position!=null&&m.position>0?`Waiting in the free AI queue — position ${m.position+1}${m.eta?`, about ${Math.round(m.eta)}s`:''}… (${el}s)`:`CodeFormer AI is restoring faces and Real-ESRGAN is rebuilding detail… ${el}s`))}
+    else if(m.type==='data'&&m.data&&m.data[0]){out=m.data;break}}
+  const f=out&&out[0];let fu=f&&(typeof f==='string'?f:f.url||(f.path&&`${client.config.root}/gradio_api/file=${f.path}`));
+  if(!fu){const all=(errMsg+' '+log.join(' ')).toLowerCase();console.warn('free AI log',log);
+    if(/quota|zerogpu|gpu.*(limit|exceed)|log ?in|sign ?in|unauthor|403|401/.test(all))throw new Error(tok?`Hugging Face says the free GPU allowance is used up for today (${errMsg||'quota'}). Try again later or use On-phone AI.`:`Hugging Face gives anonymous visitors no free GPU time (${errMsg||'quota'}). Add a free Hugging Face token below the engine buttons — then it works.`);
+    throw new Error((errMsg?'Server said: '+errMsg:'No image came back')+' · details: '+log.slice(-4).join(' | '))}
+  busy(pre+'Downloading the result…');const raw=await (await fetch(fu,tok?{headers:{Authorization:'Bearer '+tok}}:{})).blob(),ai=await decodeImg(raw);
   P.ai={src,raw,str:P.ai&&P.ai.str!=null?P.ai.str:75,info:{model:'CodeFormer + Real-ESRGAN (Hugging Face: sczhou/CodeFormer)',sent:`${c.width}×${c.height}`,got:`${ai.naturalWidth}×${ai.naturalHeight}`,orig:`${iw}×${ih}`,secs:Math.round((performance.now()-t0)/1000)}};
   await aiBlend(P,pre,im,ai)}
 /* mixes the AI result with the real photo: AI strength, skin-tone match (no orange cast), never smaller than the original */
@@ -1037,7 +1046,7 @@ $('#aiBtn').onclick=async()=>{if(cur&&engine==='hf'){const start=photos.indexOf(
     for(const [n,P] of list.entries()){const pre=list.length>1?`Photo ${n+1} of ${list.length}: `:'';select(photos.indexOf(P));try{const keepBgS=Object.fromEntries(BGK.map(k=>[k,P.S[k]]));await cloudFree(P,pre);setDims();bgC.key=null;
         aiFinish(keepBgS);syncUI();req();commit('geo',{noSync:true});renderStrip();ok++}catch(e){console.error(e);err=String(e&&e.message||e)}}
     select(start);busy(null);$('#aiBtn').disabled=false;const nt=$('#aiNote');
-    nt.textContent=ok?`✓ Free cloud AI applied${list.length>1?` to ${ok} of ${list.length} photos`:''}. ${aiInfoText(cur)} The sliders below show the finishing touches added on top — change any of them. Use “AI strength” for more natural or stronger. Hold compare to see the original; Undo restores it.`:'✗ Free cloud AI was NOT applied — your photo is unchanged ('+err.slice(0,140)+'). The free server may be busy or asleep — try again in a minute, or use On-phone AI.';nt.classList.add('on');return}
+    nt.textContent=ok?`✓ Free cloud AI applied${list.length>1?` to ${ok} of ${list.length} photos`:''}. ${aiInfoText(cur)} The sliders below show the finishing touches added on top — change any of them. Use “AI strength” for more natural or stronger. Hold compare to see the original; Undo restores it.`:'✗ Free cloud AI was NOT applied — your photo is unchanged. Reason: '+err.slice(0,320);nt.classList.add('on');return}
   if(cur&&engine==='hd'){const start=photos.indexOf(cur),list=sync&&photos.length>1?photos.slice():[cur];$('#aiBtn').disabled=true;let ok=0,err='';
     for(const [n,P] of list.entries()){const pre=list.length>1?`Photo ${n+1} of ${list.length}: `:'';select(photos.indexOf(P));try{const keepBgS=Object.fromEntries(BGK.map(k=>[k,P.S[k]]));await aiHD(P,pre);setDims();bgC.key=null;
         P.ai=null;aiFinish(keepBgS);syncUI();req();commit('geo',{noSync:true});renderStrip();ok++}catch(e){console.error(e);err=String(e&&e.message||e)}}
