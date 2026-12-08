@@ -174,7 +174,9 @@ details.key summary{font-weight:700;cursor:pointer;min-height:28px}
     <div class="row"><label for="k-glow">Face glow (brighter, even skin)</label><output data-o="glow">0</output><input type="range" min="0" max="100" data-k="glow" id="k-glow"></div>
     <div class="row"><label for="k-smooth">Skin smoothing</label><output data-o="smooth">0</output><input type="range" min="0" max="100" data-k="smooth" id="k-smooth"></div>
     <p class="sm">Save renders at full camera resolution or Pro 2× (up to 50 MP) with every edit re-applied to the original pixels, as a high-quality camera-style JPEG.</p>
+    <button class="lnk" id="goUltra">Save in AI Ultra (up to 100 MP) →</button><br>
     <button class="lnk" id="resetAll">Reset all edits on this photo</button>
+    <p class="sm">App version 12</p>
   </div>
   <div class="pane" data-pane="studio">
     <h2>Outfit</h2>
@@ -1137,6 +1139,7 @@ const sheet=$('#sheet'),box=$('#sheetBox');
 function closeSheet(){sheet.classList.remove('on');$$('#sheetBox img').forEach(i=>URL.revokeObjectURL(i.src))}
 sheet.onclick=e=>{if(e.target===sheet)closeSheet()};
 const mp=(w,h)=>(w*h/1e6).toFixed(w*h<1e7?1:0);
+$('#goUltra')&&($('#goUltra').onclick=()=>$('#exp').click());
 $('#exp').onclick=()=>{if(!cur)return;const o=outDims(cur,1),u=outDims(cur,2),many=photos.length>1;
   box.innerHTML=`<h3>Save ${many?'photos':'photo'}</h3>`+
    `<button class="big" id="sUltra">AI Ultra — up to 100 MP (slow, best detail)</button><button class="sec" id="sPro">Pro HD 2× — ${u.w}×${u.h} (${mp(u.w,u.h)} MP)</button>`+
@@ -1160,7 +1163,7 @@ async function doSave(list,scale){sheet.classList.remove('on');let res;try{res=a
     toast('Downloading — if nothing happens, long-press the photo')}}
 
 /* ---------- offline app ---------- */
-if('serviceWorker' in navigator&&location.protocol==='https:'&&/github\.io$/.test(location.hostname)){try{navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{if(!self.crossOriginIsolated&&!sessionStorage.getItem('coi')){sessionStorage.setItem('coi','1');location.reload()}}).catch(()=>{})}catch(e){}}
+if('serviceWorker' in navigator&&location.protocol==='https:'&&/github\.io$/.test(location.hostname)){try{navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{r.update().catch(()=>{});let once=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!once&&self.crossOriginIsolated){once=true;location.reload()}});return navigator.serviceWorker.ready}).then(()=>{if(!self.crossOriginIsolated&&!sessionStorage.getItem('coi')){sessionStorage.setItem('coi','1');location.reload()}}).catch(()=>{})}catch(e){}}
 renderStrip();syncUI();
 })();
 </script>
