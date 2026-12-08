@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="Roop">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet" crossorigin="anonymous">
 <style>
 /* VOICE: confident beauty-app studio, glossy and dark
 IDEA: a lit vanity mirror — the photo glows in the centre, tools docked below
@@ -731,6 +731,7 @@ async function loadFiles(list){const fs=[...list].filter(f=>!f.type||f.type.star
   for(const [n,f] of fs.slice(0,room).entries()){busy(`Opening photo ${n+1} of ${Math.min(fs.length,room)}…`);try{const im=await decodeImg(f);photos.push(newPhoto(toBase(im,im.naturalWidth,im.naturalHeight),f.name||'photo',f,im.naturalWidth,im.naturalHeight))}catch(e){bad++}}
   busy(null);if(photos.length===first){toast('That image format could not be opened — try JPG or PNG');return}
   app.classList.add('has');['#cmp','#exp'].forEach(s=>$(s).disabled=false);$('#aiNote').classList.remove('on');select(first);
+  prewarm();
   toast(bad?`${bad} photo(s) could not be opened`:(photos.length>1?`${photos.length} photos ready — “Same edit on all” is on`:'Photo ready — try AI Auto Enhance'))}
 $('#file').onchange=e=>{loadFiles(e.target.files);e.target.value=''};
 $('#addTop').onclick=()=>$('#file').click();
@@ -886,7 +887,7 @@ let engine=ls.get('roop.engine2')||'hd';
 function engUI(){$$('[data-e]').forEach(b=>b.classList.toggle('on',b.dataset.e===engine));const k=!!($('#apiKey').value||'').trim();
   $('#engNote').innerHTML=engine==='cloud'?(k?'Uses Google Gemini 3 Pro Image — a full professional retouch at up to 4K. Billed to your Gemini key per photo. Undo brings the original back.':'Needs your Gemini API key — <a href="#" id="goKey">add it in AI Studio → settings</a>.'):engine==='hd'?'Runs the Real-ESRGAN AI model on your phone’s graphics chip: rebuilds fine detail, removes noise and upscales up to 4×, then applies a professional retouch. Free; the AI (~35 MB) downloads once.':'Instant tone, sharpness and skin fixes only — no AI detail rebuild.';
   const g=$('#goKey');if(g)g.onclick=e=>{e.preventDefault();$('[data-t=studio]').click();$('#keyBox').open=true;$('#apiKey').focus()}}
-$('#engines').onclick=e=>{const b=e.target.closest('[data-e]');if(!b)return;engine=b.dataset.e;ls.set('roop.engine2',engine);engUI()};
+$('#engines').onclick=e=>{const b=e.target.closest('[data-e]');if(!b)return;engine=b.dataset.e;ls.set('roop.engine2',engine);engUI();prewarm()};
 $('#apiKey').addEventListener('input',engUI);engUI();
 function retouchPrompt(){const sty={natural:'',glam:' Give it a polished editorial beauty finish while staying realistic.',bright:' Keep the overall mood bright and airy.',moody:' Give it a slightly deeper, cinematic tonal mood.'}[style]||'';
   return `Retouch this photograph exactly like a world-class professional photo retoucher working in Lightroom and Photoshop for a high-end client.
@@ -906,16 +907,20 @@ async function cloudRetouch(P){busy('Preparing your photo…');cmpOff();
   S=P.S={...DEF,...Object.fromEntries(BGK.map(k=>[k,P.S[k]]))};P.thumb=thumbOf(P.base);setDims();bgC.key=null;syncUI();req();commit('geo');renderStrip()}
 
 /* ---------- AI HD: Real-ESRGAN (general x4v3) running on the phone via ONNX Runtime WebGPU ---------- */
-let ORT=null,SRS=null,SREP='';
-async function srSession(){if(SRS)return SRS;busy('Loading AI HD model (one-time download, ~35 MB)…');
-  ORT=await import('./vendor/ort/ort.all.min.mjs');ORT.env.wasm.wasmPaths=new URL('vendor/ort/',location.href).href;ORT.env.wasm.numThreads=1;
-  const url=new URL('vendor/models/x4v3.onnx',location.href).href;
-  if(navigator.gpu){try{SRS=await ORT.InferenceSession.create(url,{executionProviders:['webgpu']});SREP='webgpu';return SRS}catch(e){console.warn('webgpu',e)}}
-  SRS=await ORT.InferenceSession.create(url,{executionProviders:['wasm']});SREP='wasm';return SRS}
-async function aiHD(P,pre){const sess=await srSession();
-  let src=P.file;if(P.ops.length){busy(pre+'Preparing…');src=(GPU?await exportGPU(P,1,t=>busy(pre+t)):await exportFull(P,1,t=>busy(pre+t))).blob}
-  const im=await decodeImg(src),iw=im.naturalWidth,ih=im.naturalHeight,maxIn=SREP==='webgpu'?1.5e6:.6e6;
-  const k=Math.min(1,Math.sqrt(maxIn/(iw*ih)),2000/Math.max(iw,ih)),wi=Math.max(16,Math.round(iw*k)),hi=Math.max(16,Math.round(ih*k)),Wo=wi*4,Ho=hi*4;
+let ORT=null,SRS=null,SREP='',srP=null;
+function srSession(quiet){if(SRS)return Promise.resolve(SRS);if(srP)return srP;if(!quiet)busy('Loading AI HD model…');
+  srP=(async()=>{ORT=await import('./vendor/ort/ort.all.min.mjs');ORT.env.wasm.wasmPaths=new URL('vendor/ort/',location.href).href;
+    ORT.env.wasm.numThreads=self.crossOriginIsolated?Math.max(1,Math.min(6,(navigator.hardwareConcurrency||4))):1;
+    const url=new URL('vendor/models/x4v3.onnx',location.href).href;let s=null;
+    if(navigator.gpu){try{s=await ORT.InferenceSession.create(url,{executionProviders:['webgpu']});SREP='webgpu'}catch(e){console.warn('webgpu',e)}}
+    if(!s){s=await ORT.InferenceSession.create(url,{executionProviders:['wasm']});SREP='wasm'}
+    const n=32;await s.run({input:new ORT.Tensor('float32',new Float32Array(3*(n+20)*(n+20)),[1,3,n+20,n+20])});SRS=s;return s})();
+  srP.catch(()=>{srP=null});return srP}
+/* warm the AI up in the background so the first photo starts immediately */
+function prewarm(){if(engine!=='hd'||SRS||srP)return;const go=()=>srSession(true).catch(()=>{});if(window.requestIdleCallback)requestIdleCallback(go,{timeout:3000});else setTimeout(go,1500)}
+async function srCore(src,maxIn,maxOut,pre,thumbCb){const sess=await srSession();
+  const im=await decodeImg(src),iw=im.naturalWidth,ih=im.naturalHeight;
+  const k=Math.min(1,Math.sqrt(maxIn/(iw*ih)),Math.sqrt(maxOut/16/(iw*ih)),Math.min(16000,(GPU?GPU.MAXT:16000))/4/Math.max(iw,ih)),wi=Math.max(16,Math.round(iw*k)),hi=Math.max(16,Math.round(ih*k)),Wo=wi*4,Ho=hi*4;
   const ic=document.createElement('canvas');ic.width=wi;ic.height=hi;const ig=ic.getContext('2d',{willReadFrequently:true});ig.imageSmoothingQuality='high';ig.drawImage(im,0,0,wi,hi);const D=ig.getImageData(0,0,wi,hi).data;
   const mcu=Math.ceil(Wo/8),BH=Math.max(32,32*Math.floor(Math.min(768,8*Math.floor(65535/mcu))/32)),th=BH/4,tw=192,pad=10,IW=tw+2*pad,IH=th+2*pad,OW=IW*4,OH=IH*4,PL=IW*IH,OPL=OW*OH;
   const JS=await jpegLib(),hdr=new JS(95).header(Wo,Ho,mcu*BH/8),enc=await encPool(),segs=[],fly=[],nb=Math.ceil(hi/th),nt=Math.ceil(wi/tw);
@@ -927,11 +932,19 @@ async function aiHD(P,pre){const sess=await srSession();
       const r=await sess.run({input:new ORT.Tensor('float32',t,[1,3,IH,IW])}),o=r.output.data;
       for(let y=0;y<oh;y++){const oy=(y+pad*4)*OW;for(let x=0;x<cols*4;x++){const oi=oy+x+pad*4,bx=tx*4+x,q=(y*Wo+bx)*4;
         band[q]=o[oi]*165.75+od[q]*.35;band[q+1]=o[OPL+oi]*165.75+od[q+1]*.35;band[q+2]=o[2*OPL+oi]*165.75+od[q+2]*.35;band[q+3]=255}}
-      done++;const el=(performance.now()-t0)/1000,eta=Math.max(0,Math.round(el/done*(nb*nt-done)));busy(`${pre}AI HD: rebuilding detail… ${Math.round(done/(nb*nt)*100)}% (about ${eta}s left)`);await tick()}
+      done++;const el=(performance.now()-t0)/1000,eta=Math.max(0,Math.round(el/done*(nb*nt-done)));busy(`${pre}${Math.round(done/(nb*nt)*100)}% · about ${eta}s left`);await tick()}
+    if(thumbCb)thumbCb(oc,ty/hi,rows/hi);
     const kk=bi;fly.push(enc.seg(kk,Wo,band,oh).then(s=>{segs[kk]=s}));if(fly.length>=enc.n*2)await fly.shift()}
   await Promise.all(fly);const parts=[hdr];segs.forEach((sg,i)=>{parts.push(sg);if(i<segs.length-1)parts.push(new Uint8Array([0xFF,0xD0+(i%8)]))});parts.push(new Uint8Array([0xFF,0xD9]));
-  const res=new Blob(parts,{type:'image/jpeg'}),im2=await decodeImg(res);
-  P.bv=(P.bv||0)+1;P.file=res;P.ops=[];P.iw=Wo;P.ih=Ho;P.base=toBase(im2,Wo,Ho);P.w0=P.base.width;P.ref=copyID(P.base);P.faces=[];dropMask(P);P.thumb=thumbOf(P.base)}
+  return{blob:new Blob(parts,{type:'image/jpeg'}),w:Wo,h:Ho}}
+async function aiHD(P,pre){let src=P.file;if(P.ops.length){busy(pre+'Preparing…');src=(GPU?await exportGPU(P,1,t=>busy(pre+t)):await exportFull(P,1,t=>busy(pre+t))).blob}
+  await srSession();const r=await srCore(src,SREP==='webgpu'?1.5e6:(self.crossOriginIsolated?.9e6:.6e6),30e6,pre+'AI HD: rebuilding detail… '),im2=await decodeImg(r.blob);
+  P.bv=(P.bv||0)+1;P.file=r.blob;P.ops=[];P.iw=r.w;P.ih=r.h;P.base=toBase(im2,r.w,r.h);P.w0=P.base.width;P.ref=copyID(P.base);P.faces=[];dropMask(P);P.thumb=thumbOf(P.base)}
+/* AI Ultra save: render the finished edit, then let the AI rebuild it at up to 100 MP */
+async function exportUltra(P,prog){const base=GPU?await exportGPU(P,1,prog):await exportFull(P,1,prog);await srSession();
+  const tc=document.createElement('canvas'),tw=600;let tg=null;
+  const r=await srCore(base.blob,SREP==='webgpu'?6.25e6:1.2e6,100e6,'AI Ultra: rebuilding detail… ',(oc,y,h)=>{if(!tg){tc.width=tw;tc.height=Math.round(tw*base.h/base.w);tg=tc.getContext('2d')}tg.drawImage(oc,0,y*tc.height,tw,h*tc.height+1)});
+  r.preview=await canvasBlob(tc,'image/jpeg',.85);return r}
 $('#aiBtn').onclick=async()=>{if(cur&&engine==='hd'){const start=photos.indexOf(cur),list=sync&&photos.length>1?photos.slice():[cur];$('#aiBtn').disabled=true;let ok=0,err='';
     for(const [n,P] of list.entries()){const pre=list.length>1?`Photo ${n+1} of ${list.length}: `:'';select(photos.indexOf(P));try{const keepBgS=Object.fromEntries(BGK.map(k=>[k,P.S[k]]));await aiHD(P,pre);setDims();bgC.key=null;
         localAuto();Object.assign(S,keepBgS,{sharpen:10,denoise:0,hdr:10,clarity:8,contrast:Math.min(S.contrast,10),vibrance:4,smooth:S.smooth?20:0,grain:4});syncUI();req();commit('geo',{noSync:true});renderStrip();ok++}catch(e){console.error(e);err=String(e&&e.message||e)}}
@@ -1118,7 +1131,7 @@ async function renderAll(list,scale){const keep=photos.indexOf(cur),files=[],d=n
   const stamp=`roop-${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}-${String(d.getHours()).padStart(2,'0')}${String(d.getMinutes()).padStart(2,'0')}`;
   cmpOff();
   for(const [n,P] of list.entries()){const pre=list.length>1?`Photo ${n+1} of ${list.length}: `:'';busy(pre+'Preparing…');select(photos.indexOf(P));await ready(P);select(photos.indexOf(P));
-    const r=GPU?await exportGPU(P,scale,t=>busy(pre+t)).catch(e=>{console.error(e);return exportFull(P,scale,t=>busy(pre+t))}):await exportFull(P,scale,t=>busy(pre+t));files.push({file:new File([r.blob],`${stamp}-${n+1}.jpg`,{type:'image/jpeg'}),w:r.w,h:r.h})}
+    const r=scale==='ultra'?await exportUltra(P,t=>busy(pre+t)):GPU?await exportGPU(P,scale,t=>busy(pre+t)).catch(e=>{console.error(e);return exportFull(P,scale,t=>busy(pre+t))}):await exportFull(P,scale,t=>busy(pre+t));files.push({file:new File([r.blob],`${stamp}-${n+1}.jpg`,{type:'image/jpeg'}),w:r.w,h:r.h,preview:r.preview})}
   select(keep);busy(null);return files}
 const sheet=$('#sheet'),box=$('#sheetBox');
 function closeSheet(){sheet.classList.remove('on');$$('#sheetBox img').forEach(i=>URL.revokeObjectURL(i.src))}
@@ -1126,17 +1139,17 @@ sheet.onclick=e=>{if(e.target===sheet)closeSheet()};
 const mp=(w,h)=>(w*h/1e6).toFixed(w*h<1e7?1:0);
 $('#exp').onclick=()=>{if(!cur)return;const o=outDims(cur,1),u=outDims(cur,2),many=photos.length>1;
   box.innerHTML=`<h3>Save ${many?'photos':'photo'}</h3>`+
-   `<button class="big" id="sPro">Pro HD 2× — ${u.w}×${u.h} (${mp(u.w,u.h)} MP)</button>`+
+   `<button class="big" id="sUltra">AI Ultra — up to 100 MP (slow, best detail)</button><button class="sec" id="sPro">Pro HD 2× — ${u.w}×${u.h} (${mp(u.w,u.h)} MP)</button>`+
    `<button class="sec" id="sOrig">Original size — ${o.w}×${o.h} (${mp(o.w,o.h)} MP)</button>`+
    (many?`<p class="sm" style="margin-top:14px">Which photos?</p><div class="chips" style="justify-content:center"><button class="chip on" id="wAll">All ${photos.length}</button><button class="chip" id="wOne">Just this one</button></div>`:'')+
    `<p class="sm">Every edit is re-applied to the original pixels and saved as a high-quality (Q96, 4:4:4) camera-style JPEG. Pro HD upscales 2× with detail sharpening (max 50 MP). Large photos take a little while.</p><button class="sec" id="sX">Cancel</button>`;
   sheet.classList.add('on');let all=true;
   if(many){$('#wAll').onclick=()=>{all=true;$('#wAll').classList.add('on');$('#wOne').classList.remove('on')};$('#wOne').onclick=()=>{all=false;$('#wOne').classList.add('on');$('#wAll').classList.remove('on')}}
-  $('#sPro').onclick=()=>doSave(all?photos.slice():[cur],2);$('#sOrig').onclick=()=>doSave(all?photos.slice():[cur],1);$('#sX').onclick=closeSheet};
+  $('#sUltra').onclick=()=>doSave(all?photos.slice():[cur],'ultra');$('#sPro').onclick=()=>doSave(all?photos.slice():[cur],2);$('#sOrig').onclick=()=>doSave(all?photos.slice():[cur],1);$('#sX').onclick=closeSheet};
 async function doSave(list,scale){sheet.classList.remove('on');let res;try{res=await renderAll(list,scale)}catch(e){console.error(e);busy(null);select(Math.max(0,photos.indexOf(cur)));return toast('Could not render at this size — try “Original size” or fewer photos')}
-  const files=res.map(r=>r.file),share=!!(navigator.canShare&&navigator.canShare({files}));
+  const files=res.map(r=>r.file),pvs=res.map(r=>r.preview||(r.w*r.h>2.4e7?null:r.file)),share=!!(navigator.canShare&&navigator.canShare({files}));
   const sz=files.reduce((a,f)=>a+f.size,0)/1048576;
-  box.innerHTML=`<h3>${files.length>1?files.length+' photos ready':'Photo ready'}</h3><div class="pv${files.length===1?' one':''}">${files.map(f=>`<img alt="Edited photo" src="${URL.createObjectURL(f)}">`).join('')}</div>`+
+  box.innerHTML=`<h3>${files.length>1?files.length+' photos ready':'Photo ready'}</h3><div class="pv${files.length===1?' one':''}">${pvs.map((f,i)=>f?`<img alt="Edited photo" src="${URL.createObjectURL(f)}">`:`<img alt="Edited photo" src="${photos[i]?photos[i].thumb:''}">`).join('')}</div>`+
     `<p class="sm">${res.length===1?`${res[0].w}×${res[0].h} · `:''}${sz.toFixed(1)} MB</p><button class="big" id="sSave">${share?'Save to Photos':'Download'}</button><p class="sm">${share?'In the share menu tap “Save Image” — it goes straight to your gallery.':'Or long-press / right-click a photo to save it.'}</p><button class="sec" id="sX">Close</button>`;
   sheet.classList.add('on');$('#sX').onclick=closeSheet;
   $('#sSave').onclick=async()=>{
@@ -1147,7 +1160,7 @@ async function doSave(list,scale){sheet.classList.remove('on');let res;try{res=a
     toast('Downloading — if nothing happens, long-press the photo')}}
 
 /* ---------- offline app ---------- */
-if('serviceWorker' in navigator&&location.protocol==='https:'&&/github\.io$/.test(location.hostname)){try{navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}}
+if('serviceWorker' in navigator&&location.protocol==='https:'&&/github\.io$/.test(location.hostname)){try{navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{if(!self.crossOriginIsolated&&!sessionStorage.getItem('coi')){sessionStorage.setItem('coi','1');location.reload()}}).catch(()=>{})}catch(e){}}
 renderStrip();syncUI();
 })();
 </script>
