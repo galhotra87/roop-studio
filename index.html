@@ -166,6 +166,7 @@ details.key summary{font-weight:700;cursor:pointer;min-height:28px}
     <div class="chips" id="styles"></div>
     <div class="note" id="aiNote"></div>
     <h2>HD enhance</h2>
+    <div class="row"><label for="k-dehaze">Dehaze (remove low-light haze)</label><output data-o="dehaze">0</output><input type="range" min="0" max="100" data-k="dehaze" id="k-dehaze"></div>
     <div class="row"><label for="k-hdr">HDR</label><output data-o="hdr">0</output><input type="range" min="0" max="100" data-k="hdr" id="k-hdr"></div>
     <div class="row"><label for="k-denoise">Noise reduction</label><output data-o="denoise">0</output><input type="range" min="0" max="100" data-k="denoise" id="k-denoise"></div>
     <div class="row"><label for="k-sharpen">Sharpness</label><output data-o="sharpen">0</output><input type="range" min="0" max="100" data-k="sharpen" id="k-sharpen"></div>
@@ -176,7 +177,7 @@ details.key summary{font-weight:700;cursor:pointer;min-height:28px}
     <p class="sm">Save renders at full camera resolution or Pro 2× (up to 50 MP) with every edit re-applied to the original pixels, as a high-quality camera-style JPEG.</p>
     <button class="lnk" id="goUltra">Save in AI Ultra (up to 100 MP) →</button><br>
     <button class="lnk" id="resetAll">Reset all edits on this photo</button>
-    <p class="sm">App version 12</p>
+    <p class="sm">App version 13</p>
   </div>
   <div class="pane" data-pane="studio">
     <h2>Outfit</h2>
@@ -268,7 +269,7 @@ const use=n=>{try{return window.claude&&window.claude.use?Promise.resolve(window
 const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 const MAX=(matchMedia('(pointer:coarse)').matches?1280:1600),MAXP=30;let interactive=false,iT=0;
 const BGK=['bg','bgBlur','blend','pScale','pX','pY','shadow','autofit'];
-const DEF={exposure:0,brightness:0,contrast:0,highlights:0,shadows:0,warmth:0,tint:0,saturation:0,vibrance:0,sharpen:0,vignette:0,grain:0,fade:0,smooth:0,hdr:0,denoise:0,clarity:0,depth:0,glow:0,filter:'none',fstr:100,bg:'none',bgBlur:0,blend:50,pScale:100,pX:0,pY:0,shadow:1,autofit:1};
+const DEF={exposure:0,brightness:0,contrast:0,highlights:0,shadows:0,warmth:0,tint:0,saturation:0,vibrance:0,sharpen:0,vignette:0,grain:0,fade:0,smooth:0,hdr:0,denoise:0,clarity:0,depth:0,glow:0,dehaze:0,filter:'none',fstr:100,bg:'none',bgBlur:0,blend:50,pScale:100,pX:0,pY:0,shadow:1,autofit:1};
 const ADJ=[['exposure','Exposure',-100,100],['brightness','Brightness',-100,100],['contrast','Contrast',-100,100],['highlights','Highlights',-100,100],['shadows','Shadows',-100,100],['warmth','Warmth',-100,100],['tint','Tint',-100,100],['saturation','Saturation',-100,100],['vibrance','Vibrance',-100,100],['vignette','Vignette',0,100],['fade','Fade',0,100],['grain','Grain',0,100]];
 const FIL=[
  {id:'none',n:'Original',p:{}},{id:'glow',n:'Glow',p:{exp:8,con:-6,sat:8,warm:10,fade:6,hl:[12,5,0]}},
@@ -371,13 +372,14 @@ function proc(s,o,w,h,P,B,fm,rx,ry,rw,rh,gy=0,gh=h,stp=1){
   const mono=g('mono'),sep=g('sepia'),st=(F.sh||[0,0,0]).map(v=>v*fs),ht=(F.hl||[0,0,0]).map(v=>v*fs),split=st.some(v=>v)||ht.some(v=>v);
   const vig=(P.vignette+g('vig'))/100,grain=P.grain/100*40;
   const f=B&&B.f,m=B&&B.m,l=B&&B.l;
-  const sm=m?P.smooth/100:0,dn=f&&m?P.denoise/100:0,shp=f&&m?P.sharpen/100:0,cla=m?P.clarity/100:0,hdr=l?P.hdr/100:0;
+  const l0=0,sm=m?P.smooth/100:0,dn=f&&m?P.denoise/100:0,shp=f&&m?P.sharpen/100:0,cla=m?P.clarity/100:0,hdr=l?P.hdr/100:0;
   const sig2=2*Math.pow(3+dn*16,2),gate=1.5+dn*8,enh=shp>0||cla>0||hdr>0;
   const mx=w/2,my=gh/2,md=Math.hypot(mx,my);
   const xe=rx+rw,ye=ry+rh;
   for(let y=ry;y<ye;y+=stp){const Y0=y+gy;for(let x=rx;x<xe;x+=stp){
     const i=(y*w+x)*4;let r=s[i],G=s[i+1],b=s[i+2];
     if(sm>0&&f){const q=skin(r,G,b)*(fm?fm(x,Y0):1);if(q>0){const dd=Math.abs(r-m[i])+Math.abs(G-m[i+1])+Math.abs(b-m[i+2]),k=q*Math.min(1,sm*1.4)*Math.exp(-dd*dd/6500),kt=1-sm*.35;r+=(m[i]+(s[i]-f[i])*kt-r)*k;G+=(m[i+1]+(s[i+1]-f[i+1])*kt-G)*k;b+=(m[i+2]+(s[i+2]-f[i+2])*kt-b)*k}}
+    if(P.dehaze>0&&l){const v=Math.min(l[i],l[i+1],l[i+2])*P.dehaze/100*.8,dv=Math.max(.3,1-v/255);r=(r-v)/dv;G=(G-v)/dv;b=(b-v)/dv}
     if(P.glow>0){const q=skin(s[i],s[i+1],s[i+2])*(fm?fm(x,Y0):1);if(q>0){const add=q*P.glow/100*Math.max(0,215-(.299*r+.587*G+.114*b))*.16;r+=add;G+=add;b+=add}}
     if(dn>0){const Y=.299*r+.587*G+.114*b,Yf=.299*f[i]+.587*f[i+1]+.114*f[i+2],Ym=.299*m[i]+.587*m[i+1]+.114*m[i+2],k=dn*.9;
       const cr=(r-Y)+((m[i]-Ym)-(r-Y))*k,cg=(G-Y)+((m[i+1]-Ym)-(G-Y))*k,cb=(b-Y)+((m[i+2]-Ym)-(b-Y))*k;
@@ -414,7 +416,7 @@ function getB(img,need,cachedOnly){let o=blurs.get(img);if(!o){o={};blurs.set(im
   if(need.m&&!o.m)o.m=blurArr(new Uint8ClampedArray(img.data),img.width,img.height,Math.max(2,Math.round(M/220)),4,2);
   if(need.l&&!o.l)o.l=blurArr(new Uint8ClampedArray(img.data),img.width,img.height,Math.max(6,Math.round(M/32)),4,3);
   return o}
-const needOf=P=>({f:P.denoise>0||P.sharpen>0||P.smooth>0,m:P.smooth>0||P.denoise>0||P.sharpen>0||P.clarity>0,l:P.hdr>0});
+const needOf=P=>({f:P.denoise>0||P.sharpen>0||P.smooth>0,m:P.smooth>0||P.denoise>0||P.sharpen>0||P.clarity>0,l:P.hdr>0||P.dehaze>0});
 
 /* ---------- GPU (WebGL2) engine: instant preview + tiled full-res export ---------- */
 const GPU=(()=>{try{
@@ -446,7 +448,7 @@ void main(){vec2 g=vec2(gl_FragCoord.x,gl_FragCoord.y+uA0);
    pc*=uGn;if(a<.98){float t=(1.-a)*uLw;pc+=(bg-pc)*t;}}}
  o=vec4((bg+(pc-bg)*a)/255.,1.);}`);
   const PF=prog(L+`uniform sampler2D tS,tF,tM,tL;uniform vec2 uTS,uFull;uniform float uMg,uA0;uniform int uFlip,uNF,uRaw;uniform vec4 uFace[8];
-uniform float uGlow,uSm,uDn,uShp,uCla,uHdr,uSig2,uGate,uEx,uBr,uSd,uHl,uCf,uWarm,uTint,uSat,uVib,uMono,uSep,uFade,uVig,uGrain;uniform vec3 uSt,uHt;
+uniform float uDhz,uGlow,uSm,uDn,uShp,uCla,uHdr,uSig2,uGate,uEx,uBr,uSd,uHl,uCf,uWarm,uTint,uSat,uVib,uMono,uSep,uFade,uVig,uGrain;uniform vec3 uSt,uHt;
 float band(float v,float a,float b,float m){return clamp((v-a+m)/m,0.,1.)*clamp((b+m-v)/m,0.,1.);}
 float sk(vec3 c){float cb=128.-.168736*c.r-.331264*c.g+.5*c.b,cr=128.+.5*c.r-.418688*c.g-.081312*c.b;return band(cb,77.,127.,10.)*band(cr,133.,173.,10.)*(c.r>c.g?1.:.3);}
 float face(vec2 g){float m=0.;for(int i=0;i<8;i++){if(i>=uNF)break;vec4 f=uFace[i];vec2 d=(g-f.xy)/f.zw;float e=dot(d,d);float v=e<.6?1.:e>1.?0.:(1.-e)/.4;m=max(m,v);}return m;}
@@ -455,6 +457,7 @@ void main(){vec2 ls=uFlip==1?vec2(gl_FragCoord.x,uTS.y-gl_FragCoord.y):vec2(gl_F
  if(uRaw==1){o=vec4(s/255.,1.);return;}
  vec3 c=s,f=texture(tF,tu).rgb*255.,m=texture(tM,gu).rgb*255.,l=texture(tL,gu).rgb*255.;float fm=uNF>0?face(g):1.;
  if(uSm>0.){float q=sk(s)*fm;if(q>0.){float dd=abs(s.r-m.r)+abs(s.g-m.g)+abs(s.b-m.b);float w=q*min(1.,uSm*1.4)*exp(-dd*dd/6500.);vec3 tgt=m+(s-f)*(1.-uSm*.35);c+=(tgt-c)*w;}}
+ if(uDhz>0.){float v=min(l.r,min(l.g,l.b))*uDhz*.8;c=(c-v)/max(.3,1.-v/255.);}
  if(uGlow>0.){float q=sk(s)*fm;c+=q*uGlow*max(0.,215.-lum(c))*.16;}
  if(uDn>0.){float Y=lum(c),Yf=lum(f),Ym=lum(m),k=uDn*.9;vec3 ch=(c-Y)+((m-Ym)-(c-Y))*k;float d=Y-Yf;float Y2=Y-d*min(.85,uDn*.9)*exp(-d*d/uSig2);c=Y2+ch;}
  if(uShp>0.||uCla>0.||uHdr>0.){float Y=lum(c),skn=1.-(uSm>0.?sk(s)*fm*min(1.,uSm*1.6)*.75:0.),dY=0.;
@@ -492,7 +495,7 @@ void main(){vec2 ls=uFlip==1?vec2(gl_FragCoord.x,uTS.y-gl_FragCoord.y):vec2(gl_F
   function finalU(P,o){const F=(FIL.find(f=>f.id===P.filter)||FIL[0]).p,fs=P.fstr/100,g=k=>(F[k]||0)*fs,c=Math.max(-250,Math.min(250,(P.contrast+g('con'))*1.28)),dn=P.denoise/100,face=new Float32Array(32);
     const fc=(o.faces||[]).slice(0,8);fc.forEach((f,i)=>face.set([(f.x+f.w/2)*o.full[0],(f.y+f.h/2)*o.full[1],f.w*o.full[0]*.75,f.h*o.full[1]*.8],i*4));
     return{uTS:o.TS,uFull:o.full,uMg:o.mg||0,uA0:o.a0||0,uFlip:{i:o.flip?1:0},uRaw:{i:o.raw?1:0},uNF:{i:fc.length},uFace:face,
-      uGlow:(P.glow||0)/100,uSm:P.smooth/100,uDn:dn,uShp:P.sharpen/100,uCla:P.clarity/100,uHdr:P.hdr/100,uSig2:2*Math.pow(3+dn*16,2),uGate:1.5+dn*8,
+      uDhz:(P.dehaze||0)/100,uGlow:(P.glow||0)/100,uSm:P.smooth/100,uDn:dn,uShp:P.sharpen/100,uCla:P.clarity/100,uHdr:P.hdr/100,uSig2:2*Math.pow(3+dn*16,2),uGate:1.5+dn*8,
       uEx:Math.pow(2,(P.exposure+g('exp'))/100*1.2),uBr:(P.brightness+g('br'))*.6,uSd:P.shadows/100,uHl:P.highlights/100,uCf:(259*(c+255))/(255*(259-c)),
       uWarm:(P.warmth+g('warm'))*.35,uTint:(P.tint+g('tint'))*.3,uSt:(F.sh||[0,0,0]).map(v=>v*fs),uHt:(F.hl||[0,0,0]).map(v=>v*fs),
       uSat:1+(P.saturation+g('sat'))/100,uVib:P.vibrance/100,uMono:g('mono'),uSep:g('sepia'),uFade:(P.fade+g('fade'))/100,uVig:(P.vignette+g('vig'))/100,uGrain:P.grain/100*40}}
@@ -866,7 +869,7 @@ function localAuto(){const t=stats();S=cur.S={...DEF,...keepBg(),filter:S.filter
   S.exposure=t.p50<.3?cl((.36-t.p50)*90,0,18):t.p50>.68?cl((.6-t.p50)*90,-15,0):0;
   S.contrast=cl(10+(.85-(t.p98-t.p2))*30,8,22);S.highlights=t.p98>.95?-14:-6;S.shadows=t.p2>.08?-6:0;
   S.warmth=cl((t.mb-t.mr)*.12,-8,8);S.vibrance=10;S.saturation=2;S.grain=3;S.glow=0;S.depth=0;
-  S.smooth=people?30:0;
+  S.smooth=people?30:0;S.dehaze=cl((t.p2-.035)*500,0,35);
   if(style==='glam'){S.smooth=people?48:0;S.glow=people?12:0;S.vignette=10;S.contrast+=4}
   if(style==='bright'){S.exposure+=8;S.contrast-=4;S.highlights-=6}
   if(style==='moody'){S.exposure-=6;S.contrast+=8;S.vignette=22;S.saturation-=8}
@@ -887,7 +890,7 @@ Rules: faces = tight boxes around every clearly visible human face (forehead to 
   return String(v.note||'Photo enhanced.')}
 let engine=ls.get('roop.engine2')||'hd';
 function engUI(){$$('[data-e]').forEach(b=>b.classList.toggle('on',b.dataset.e===engine));const k=!!($('#apiKey').value||'').trim();
-  $('#engNote').innerHTML=engine==='cloud'?(k?'Uses Google Gemini 3 Pro Image — a full professional retouch at up to 4K. Billed to your Gemini key per photo. Undo brings the original back.':'Needs your Gemini API key — <a href="#" id="goKey">add it in AI Studio → settings</a>.'):engine==='hd'?'Runs the Real-ESRGAN AI model on your phone’s graphics chip: rebuilds fine detail, removes noise and upscales up to 4×, then applies a professional retouch. Free; the AI (~35 MB) downloads once.':'Instant tone, sharpness and skin fixes only — no AI detail rebuild.';
+  $('#engNote').innerHTML=engine==='cloud'?(k?'Uses Google Gemini 3 Pro Image — a full professional retouch at up to 4K. Billed to your Gemini key per photo. Undo brings the original back.':'Needs your Gemini API key — <a href="#" id="goKey">add it in AI Studio → settings</a>.'):engine==='hd'?'Runs three AI models on your phone: face detection + GPEN face restore (sharp, clean faces even in low light), Real-ESRGAN detail rebuild and 4× upscale, then a professional retouch with dehaze. Free; the AI (~125 MB) downloads once and stays on the phone.':'Instant tone, sharpness and skin fixes only — no AI detail rebuild.';
   const g=$('#goKey');if(g)g.onclick=e=>{e.preventDefault();$('[data-t=studio]').click();$('#keyBox').open=true;$('#apiKey').focus()}}
 $('#engines').onclick=e=>{const b=e.target.closest('[data-e]');if(!b)return;engine=b.dataset.e;ls.set('roop.engine2',engine);engUI();prewarm()};
 $('#apiKey').addEventListener('input',engUI);engUI();
@@ -919,11 +922,41 @@ function srSession(quiet){if(SRS)return Promise.resolve(SRS);if(srP)return srP;i
     const n=32;await s.run({input:new ORT.Tensor('float32',new Float32Array(3*(n+20)*(n+20)),[1,3,n+20,n+20])});SRS=s;return s})();
   srP.catch(()=>{srP=null});return srP}
 /* warm the AI up in the background so the first photo starts immediately */
-function prewarm(){if(engine!=='hd'||SRS||srP)return;const go=()=>srSession(true).catch(()=>{});if(window.requestIdleCallback)requestIdleCallback(go,{timeout:3000});else setTimeout(go,1500)}
-async function srCore(src,maxIn,maxOut,pre,thumbCb){const sess=await srSession();
+function prewarm(){if(engine!=='hd'||SRS||srP)return;const go=()=>srSession(true).then(()=>frSessions()).catch(()=>{});if(window.requestIdleCallback)requestIdleCallback(go,{timeout:3000});else setTimeout(go,1500)}
+
+/* ---------- AI face restore: YOLOv8-face detects faces, GPEN-BFR-256 rebuilds them (runs on the phone) ---------- */
+let FD=null,FR=null,frP=null;
+function frSessions(){if(FR)return Promise.resolve();if(frP)return frP;frP=(async()=>{await srSession(true);const o={executionProviders:SREP==='webgpu'?['webgpu']:['wasm']};
+  FD=await ORT.InferenceSession.create(new URL('vendor/models/yoloface_8n.onnx',location.href).href,o);FR=await ORT.InferenceSession.create(new URL('vendor/models/gpen_bfr_256.onnx',location.href).href,o)})();frP.catch(()=>{frP=null});return frP}
+const ARC=[[0.36167656,0.40387734],[0.63696719,0.40235469],[0.50019687,0.56044219],[0.38710391,0.72160547],[0.61507734,0.72034453]];
+function simT(src,dst){const n=src.length,ms=[0,0],md=[0,0];src.forEach(p=>{ms[0]+=p[0]/n;ms[1]+=p[1]/n});dst.forEach(p=>{md[0]+=p[0]/n;md[1]+=p[1]/n});
+  let sxx=0,sxy=0,ss=0;for(let i=0;i<n;i++){const a=src[i][0]-ms[0],b=src[i][1]-ms[1],c=dst[i][0]-md[0],d=dst[i][1]-md[1];sxx+=a*c+b*d;sxy+=a*d-b*c;ss+=a*a+b*b}
+  const A=sxx/ss,B=sxy/ss;return[A,B,-B,A,md[0]-(A*ms[0]-B*ms[1]),md[1]-(B*ms[0]+A*ms[1])]} // canvas order a,b,c,d,e,f
+async function detectFaces(cv0){const w=cv0.width,h=cv0.height,k=640/Math.max(w,h),c=document.createElement('canvas');c.width=640;c.height=640;const g=c.getContext('2d',{willReadFrequently:true});g.fillStyle='#000';g.fillRect(0,0,640,640);g.drawImage(cv0,0,0,Math.round(w*k),Math.round(h*k));
+  const d=g.getImageData(0,0,640,640).data,N=640*640,t=new Float32Array(3*N);for(let i=0;i<N;i++){t[i]=d[i*4]/255;t[N+i]=d[i*4+1]/255;t[2*N+i]=d[i*4+2]/255}
+  const o=(await FD.run({input:new ORT.Tensor('float32',t,[1,3,640,640])})).output.data,M=8400,cand=[];
+  for(let i=0;i<M;i++){const sc=o[4*M+i];if(sc>.5)cand.push(i)}cand.sort((a,b)=>o[4*M+b]-o[4*M+a]);const out=[];
+  const iou=(a,b)=>{const x0=Math.max(a[0],b[0]),y0=Math.max(a[1],b[1]),x1=Math.min(a[2],b[2]),y1=Math.min(a[3],b[3]),I=Math.max(0,x1-x0)*Math.max(0,y1-y0);return I/((a[2]-a[0])*(a[3]-a[1])+(b[2]-b[0])*(b[3]-b[1])-I)};
+  for(const i of cand){const cx=o[i]/k,cy=o[M+i]/k,bw=o[2*M+i]/k,bh=o[3*M+i]/k,b=[cx-bw/2,cy-bh/2,cx+bw/2,cy+bh/2];if(out.some(f=>iou(f.b,b)>.4))continue;
+    const lm=[0,1,2,3,4].map(j=>[o[(5+j*3)*M+i]/k,o[(6+j*3)*M+i]/k]);if(bw>12)out.push({b,lm})}
+  return out.slice(0,12)}
+const FMASK=(()=>{const n=256,m=new Float32Array(n*n);for(let y=0;y<n;y++)for(let x=0;x<n;x++){const ex=Math.min(1,Math.min(x,n-1-x)/40),ey=Math.min(1,Math.min(y,n-1-y)/36);m[y*n+x]=ex*ex*(3-2*ex)*ey*ey*(3-2*ey)}return m})();
+/* restores every face in canvas c in place; returns a weight map (0..1) of where faces were rebuilt */
+async function restoreFaces(c,pre){await frSessions();const faces=await detectFaces(c);if(!faces.length)return null;
+  const g=c.getContext('2d',{willReadFrequently:true}),wm=document.createElement('canvas');wm.width=c.width;wm.height=c.height;const wg=wm.getContext('2d');
+  const fc=document.createElement('canvas');fc.width=fc.height=256;const fg=fc.getContext('2d',{willReadFrequently:true}),N=256*256,t=new Float32Array(3*N);
+  for(const [n,f] of faces.entries()){busy(`${pre}AI face restore ${n+1} of ${faces.length}…`);await tick();
+    const M=simT(f.lm,ARC.map(p=>[p[0]*256,p[1]*256]));fg.setTransform(1,0,0,1,0,0);fg.clearRect(0,0,256,256);fg.setTransform(...M);fg.imageSmoothingQuality='high';fg.drawImage(c,0,0);fg.setTransform(1,0,0,1,0,0);
+    const d=fg.getImageData(0,0,256,256);for(let i=0;i<N;i++){t[i]=d.data[i*4]/127.5-1;t[N+i]=d.data[i*4+1]/127.5-1;t[2*N+i]=d.data[i*4+2]/127.5-1}
+    const y=(await FR.run({input:new ORT.Tensor('float32',t,[1,3,256,256])})).output.data,scale=Math.hypot(M[0],M[1]),faceW=(f.b[2]-f.b[0]),bl=faceW>300?.45:.6;
+    for(let i=0;i<N;i++){d.data[i*4]=(Math.max(-1,Math.min(1,y[i]))+1)*127.5;d.data[i*4+1]=(Math.max(-1,Math.min(1,y[N+i]))+1)*127.5;d.data[i*4+2]=(Math.max(-1,Math.min(1,y[2*N+i]))+1)*127.5;d.data[i*4+3]=255*FMASK[i]*bl}
+    fg.putImageData(d,0,0);const det=M[0]*M[3]-M[1]*M[2],I=[M[3]/det,-M[1]/det,-M[2]/det,M[0]/det,(M[2]*M[5]-M[3]*M[4])/det,(M[1]*M[4]-M[0]*M[5])/det];
+    g.save();g.setTransform(...I);g.imageSmoothingQuality='high';g.drawImage(fc,0,0);g.restore();wg.save();wg.setTransform(...I);wg.drawImage(fc,0,0);wg.restore()}
+  const a=wg.getImageData(0,0,wm.width,wm.height).data,W2=wm.width*wm.height,out=new Float32Array(W2);for(let i=0;i<W2;i++)out[i]=a[i*4+3]/255;return{map:out,n:faces.length}}
+async function srCore(src,maxIn,maxOut,pre,thumbCb,faces=true){const sess=await srSession();
   const im=await decodeImg(src),iw=im.naturalWidth,ih=im.naturalHeight;
   const k=Math.min(1,Math.sqrt(maxIn/(iw*ih)),Math.sqrt(maxOut/16/(iw*ih)),Math.min(16000,(GPU?GPU.MAXT:16000))/4/Math.max(iw,ih)),wi=Math.max(16,Math.round(iw*k)),hi=Math.max(16,Math.round(ih*k)),Wo=wi*4,Ho=hi*4;
-  const ic=document.createElement('canvas');ic.width=wi;ic.height=hi;const ig=ic.getContext('2d',{willReadFrequently:true});ig.imageSmoothingQuality='high';ig.drawImage(im,0,0,wi,hi);const D=ig.getImageData(0,0,wi,hi).data;
+  const ic=document.createElement('canvas');ic.width=wi;ic.height=hi;const ig=ic.getContext('2d',{willReadFrequently:true});ig.imageSmoothingQuality='high';ig.drawImage(im,0,0,wi,hi);let fr=null;if(faces){try{fr=await restoreFaces(ic,pre)}catch(e){console.warn('face restore',e)}}const D=ig.getImageData(0,0,wi,hi).data,FW=fr?fr.map:null,WO=k<.45?.5:k<.7?.42:.35;
   const mcu=Math.ceil(Wo/8),BH=Math.max(32,32*Math.floor(Math.min(768,8*Math.floor(65535/mcu))/32)),th=BH/4,tw=192,pad=10,IW=tw+2*pad,IH=th+2*pad,OW=IW*4,OH=IH*4,PL=IW*IH,OPL=OW*OH;
   const JS=await jpegLib(),hdr=new JS(95).header(Wo,Ho,mcu*BH/8),enc=await encPool(),segs=[],fly=[],nb=Math.ceil(hi/th),nt=Math.ceil(wi/tw);
   const oc=document.createElement('canvas'),t=new Float32Array(3*PL);let done=0;const t0=performance.now();
@@ -933,14 +966,14 @@ async function srCore(src,maxIn,maxOut,pre,thumbCb){const sess=await srSession()
       for(let y=0;y<IH;y++){const sy=Math.min(hi-1,Math.max(0,ty-pad+y));for(let x=0;x<IW;x++){const sx=Math.min(wi-1,Math.max(0,tx-pad+x)),si=(sy*wi+sx)*4,di=y*IW+x;t[di]=D[si]/255;t[PL+di]=D[si+1]/255;t[2*PL+di]=D[si+2]/255}}
       const r=await sess.run({input:new ORT.Tensor('float32',t,[1,3,IH,IW])}),o=r.output.data;
       for(let y=0;y<oh;y++){const oy=(y+pad*4)*OW;for(let x=0;x<cols*4;x++){const oi=oy+x+pad*4,bx=tx*4+x,q=(y*Wo+bx)*4;
-        band[q]=o[oi]*165.75+od[q]*.35;band[q+1]=o[OPL+oi]*165.75+od[q+1]*.35;band[q+2]=o[2*OPL+oi]*165.75+od[q+2]*.35;band[q+3]=255}}
+        const fw=FW?FW[(((ty*4+y)>>2)*wi)+(bx>>2)]:0,wo=WO*(1-fw*.5),ws=(1-wo)*255;band[q]=o[oi]*ws+od[q]*wo;band[q+1]=o[OPL+oi]*ws+od[q+1]*wo;band[q+2]=o[2*OPL+oi]*ws+od[q+2]*wo;band[q+3]=255}}
       done++;const el=(performance.now()-t0)/1000,eta=Math.max(0,Math.round(el/done*(nb*nt-done)));busy(`${pre}${Math.round(done/(nb*nt)*100)}% · about ${eta}s left`);await tick()}
     if(thumbCb)thumbCb(oc,ty/hi,rows/hi);
     const kk=bi;fly.push(enc.seg(kk,Wo,band,oh).then(s=>{segs[kk]=s}));if(fly.length>=enc.n*2)await fly.shift()}
   await Promise.all(fly);const parts=[hdr];segs.forEach((sg,i)=>{parts.push(sg);if(i<segs.length-1)parts.push(new Uint8Array([0xFF,0xD0+(i%8)]))});parts.push(new Uint8Array([0xFF,0xD9]));
-  return{blob:new Blob(parts,{type:'image/jpeg'}),w:Wo,h:Ho}}
+  return{blob:new Blob(parts,{type:'image/jpeg'}),w:Wo,h:Ho,faces:fr?fr.n:0}}
 async function aiHD(P,pre){let src=P.file;if(P.ops.length){busy(pre+'Preparing…');src=(GPU?await exportGPU(P,1,t=>busy(pre+t)):await exportFull(P,1,t=>busy(pre+t))).blob}
-  await srSession();const r=await srCore(src,SREP==='webgpu'?1.5e6:(self.crossOriginIsolated?.9e6:.6e6),30e6,pre+'AI HD: rebuilding detail… '),im2=await decodeImg(r.blob);
+  await srSession();const r=await srCore(src,SREP==='webgpu'?1.5e6:(self.crossOriginIsolated?.9e6:.6e6),30e6,pre+'AI HD: rebuilding detail… '),im2=await decodeImg(r.blob);P.lastFaces=r.faces;
   P.bv=(P.bv||0)+1;P.file=r.blob;P.ops=[];P.iw=r.w;P.ih=r.h;P.base=toBase(im2,r.w,r.h);P.w0=P.base.width;P.ref=copyID(P.base);P.faces=[];dropMask(P);P.thumb=thumbOf(P.base)}
 /* AI Ultra save: render the finished edit, then let the AI rebuild it at up to 100 MP */
 async function exportUltra(P,prog){const base=GPU?await exportGPU(P,1,prog):await exportFull(P,1,prog);await srSession();
@@ -949,9 +982,9 @@ async function exportUltra(P,prog){const base=GPU?await exportGPU(P,1,prog):awai
   r.preview=await canvasBlob(tc,'image/jpeg',.85);return r}
 $('#aiBtn').onclick=async()=>{if(cur&&engine==='hd'){const start=photos.indexOf(cur),list=sync&&photos.length>1?photos.slice():[cur];$('#aiBtn').disabled=true;let ok=0,err='';
     for(const [n,P] of list.entries()){const pre=list.length>1?`Photo ${n+1} of ${list.length}: `:'';select(photos.indexOf(P));try{const keepBgS=Object.fromEntries(BGK.map(k=>[k,P.S[k]]));await aiHD(P,pre);setDims();bgC.key=null;
-        localAuto();Object.assign(S,keepBgS,{sharpen:10,denoise:0,hdr:10,clarity:8,contrast:Math.min(S.contrast,10),vibrance:4,smooth:S.smooth?20:0,grain:4});syncUI();req();commit('geo',{noSync:true});renderStrip();ok++}catch(e){console.error(e);err=String(e&&e.message||e)}}
+        localAuto();Object.assign(S,keepBgS,{sharpen:0,denoise:0,hdr:0,clarity:0,contrast:Math.min(S.contrast,4),vibrance:3,smooth:S.smooth?20:0,grain:4});syncUI();req();commit('geo',{noSync:true});renderStrip();ok++}catch(e){console.error(e);err=String(e&&e.message||e)}}
     select(start);busy(null);$('#aiBtn').disabled=false;const nt=$('#aiNote');
-    nt.textContent=ok?`AI HD done${SREP==='wasm'?' (this phone has no WebGPU, so a smaller size was used)':''}: detail rebuilt with Real-ESRGAN, noise removed, upscaled to ${cur.iw}×${cur.ih}, plus a professional retouch. Hold compare to see the original; Undo restores it.`:'AI HD failed: '+err.slice(0,160)+' — try Quick instead.';nt.classList.add('on');return}
+    nt.textContent=ok?`AI HD done${SREP==='wasm'?' (this phone has no WebGPU, so a smaller size was used)':''}: ${cur.lastFaces?cur.lastFaces+' face(s) rebuilt with GPEN face restore, ':''}detail rebuilt with Real-ESRGAN, noise removed, upscaled to ${cur.iw}×${cur.ih}, plus a professional retouch. Hold compare to see the original; Undo restores it.`:'AI HD failed: '+err.slice(0,160)+' — try Quick instead.';nt.classList.add('on');return}
   if(cur&&engine==='cloud'){if(!($('#apiKey').value||'').trim()){engUI();return toast('Add your Gemini API key first (AI Studio → settings)')}
     const start=photos.indexOf(cur),list=sync&&photos.length>1?photos.slice():[cur];$('#aiBtn').disabled=true;let ok=0,err='';
     for(const [n,P] of list.entries()){select(photos.indexOf(P));try{await cloudRetouch(P);ok++}catch(e){console.error(e);err=String(e&&e.message||e)}}
@@ -1135,6 +1168,20 @@ async function renderAll(list,scale){const keep=photos.indexOf(cur),files=[],d=n
   for(const [n,P] of list.entries()){const pre=list.length>1?`Photo ${n+1} of ${list.length}: `:'';busy(pre+'Preparing…');select(photos.indexOf(P));await ready(P);select(photos.indexOf(P));
     const r=scale==='ultra'?await exportUltra(P,t=>busy(pre+t)):GPU?await exportGPU(P,scale,t=>busy(pre+t)).catch(e=>{console.error(e);return exportFull(P,scale,t=>busy(pre+t))}):await exportFull(P,scale,t=>busy(pre+t));files.push({file:new File([r.blob],`${stamp}-${n+1}.jpg`,{type:'image/jpeg'}),w:r.w,h:r.h,preview:r.preview})}
   select(keep);busy(null);return files}
+
+async function detailCompare(boxEl){if(!cur)return;const P=cur;boxEl.innerHTML='<p class="sm">Making a zoomed AI preview of the centre of your view…</p>';
+  try{await srSession();const im=await decodeImg(P.file),iw=im.naturalWidth,ih=im.naturalHeight;
+    const vr=cv.getBoundingClientRect(),sr2=stage.getBoundingClientRect(),cxp=Math.min(1,Math.max(0,(sr2.left+sr2.width/2-vr.left)/vr.width)),cyp=Math.min(1,Math.max(0,(sr2.top+sr2.height/2-vr.top)/vr.height));
+    const R=Math.round(Math.min(iw,ih)*.12),x0=Math.max(0,Math.min(iw-R,Math.round(cxp*iw-R/2))),y0=Math.max(0,Math.min(ih-R,Math.round(cyp*ih-R/2)));
+    const kU=Math.min(1,Math.sqrt(6.25e6/(iw*ih))),ri=Math.max(24,Math.round(R*kU)),c=document.createElement('canvas');c.width=ri;c.height=ri;const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(im,x0,y0,R,R,0,0,ri,ri);
+    try{await restoreFaces(c,'')}catch(e){}busy(null);
+    const d=g.getImageData(0,0,ri,ri).data,N=ri*ri,t=new Float32Array(3*N);for(let i=0;i<N;i++){t[i]=d[i*4]/255;t[N+i]=d[i*4+1]/255;t[2*N+i]=d[i*4+2]/255}
+    const o=(await SRS.run({input:new ORT.Tensor('float32',t,[1,3,ri,ri])})).output.data,ro=ri*4,oc=document.createElement('canvas');oc.width=oc.height=ro;const og=oc.getContext('2d'),od=og.createImageData(ro,ro),M=ro*ro;
+    for(let i=0;i<M;i++){od.data[i*4]=o[i]*255;od.data[i*4+1]=o[M+i]*255;od.data[i*4+2]=o[2*M+i]*255;od.data[i*4+3]=255}og.putImageData(od,0,0);
+    const a=document.createElement('canvas');a.width=a.height=ro;const ag=a.getContext('2d');ag.imageSmoothingQuality='high';ag.drawImage(im,x0,y0,R,R,0,0,ro,ro);
+    const url=async cc=>URL.createObjectURL(await canvasBlob(cc,'image/jpeg',.9));
+    boxEl.innerHTML=`<div class="pv" style="grid-template-columns:1fr 1fr"><figure style="margin:0"><img alt="Original zoomed" src="${await url(a)}"><figcaption class="sm">Original (zoomed)</figcaption></figure><figure style="margin:0"><img alt="AI Ultra zoomed" src="${await url(oc)}"><figcaption class="sm">AI Ultra (same zoom)</figcaption></figure></div><p class="sm">Detail preview of the centre of your current view — zoom the photo first to pick a face. Colour edits are not shown here.</p>`}
+  catch(e){console.error(e);busy(null);boxEl.innerHTML='<p class="sm">Could not make the preview on this device.</p>'}}
 const sheet=$('#sheet'),box=$('#sheetBox');
 function closeSheet(){sheet.classList.remove('on');$$('#sheetBox img').forEach(i=>URL.revokeObjectURL(i.src))}
 sheet.onclick=e=>{if(e.target===sheet)closeSheet()};
@@ -1145,10 +1192,10 @@ $('#exp').onclick=()=>{if(!cur)return;const o=outDims(cur,1),u=outDims(cur,2),ma
    `<button class="big" id="sUltra">AI Ultra — up to 100 MP (slow, best detail)</button><button class="sec" id="sPro">Pro HD 2× — ${u.w}×${u.h} (${mp(u.w,u.h)} MP)</button>`+
    `<button class="sec" id="sOrig">Original size — ${o.w}×${o.h} (${mp(o.w,o.h)} MP)</button>`+
    (many?`<p class="sm" style="margin-top:14px">Which photos?</p><div class="chips" style="justify-content:center"><button class="chip on" id="wAll">All ${photos.length}</button><button class="chip" id="wOne">Just this one</button></div>`:'')+
-   `<p class="sm">Every edit is re-applied to the original pixels and saved as a high-quality (Q96, 4:4:4) camera-style JPEG. Pro HD upscales 2× with detail sharpening (max 50 MP). Large photos take a little while.</p><button class="sec" id="sX">Cancel</button>`;
+   `<button class="sec" id="sCmp">Compare detail: Original vs AI Ultra (zoomed)</button><div id="cmpBox"></div><p class="sm">Every edit is re-applied to the original pixels and saved as a high-quality (Q96, 4:4:4) camera-style JPEG. Pro HD upscales 2× with detail sharpening (max 50 MP). Large photos take a little while.</p><button class="sec" id="sX">Cancel</button>`;
   sheet.classList.add('on');let all=true;
   if(many){$('#wAll').onclick=()=>{all=true;$('#wAll').classList.add('on');$('#wOne').classList.remove('on')};$('#wOne').onclick=()=>{all=false;$('#wOne').classList.add('on');$('#wAll').classList.remove('on')}}
-  $('#sUltra').onclick=()=>doSave(all?photos.slice():[cur],'ultra');$('#sPro').onclick=()=>doSave(all?photos.slice():[cur],2);$('#sOrig').onclick=()=>doSave(all?photos.slice():[cur],1);$('#sX').onclick=closeSheet};
+  $('#sCmp').onclick=()=>detailCompare($('#cmpBox'));$('#sUltra').onclick=()=>doSave(all?photos.slice():[cur],'ultra');$('#sPro').onclick=()=>doSave(all?photos.slice():[cur],2);$('#sOrig').onclick=()=>doSave(all?photos.slice():[cur],1);$('#sX').onclick=closeSheet};
 async function doSave(list,scale){sheet.classList.remove('on');let res;try{res=await renderAll(list,scale)}catch(e){console.error(e);busy(null);select(Math.max(0,photos.indexOf(cur)));return toast('Could not render at this size — try “Original size” or fewer photos')}
   const files=res.map(r=>r.file),pvs=res.map(r=>r.preview||(r.w*r.h>2.4e7?null:r.file)),share=!!(navigator.canShare&&navigator.canShare({files}));
   const sz=files.reduce((a,f)=>a+f.size,0)/1048576;
