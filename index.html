@@ -207,7 +207,7 @@ details.key summary{font-weight:700;cursor:pointer;min-height:28px}
     <p class="sm">Save renders at full camera resolution or Pro 2× (up to 50 MP) with every edit re-applied to the original pixels, as a high-quality camera-style JPEG.</p>
     <button class="lnk" id="goUltra">Save in AI Ultra (up to 50 MP) →</button><br>
     <button class="lnk" id="resetAll">Reset all edits on this photo</button>
-    <p class="sm">App version 23</p>
+    <p class="sm">App version 24</p>
   </div>
   <div class="pane" data-pane="studio">
     <h2>Outfit</h2>
@@ -351,7 +351,7 @@ const OUTFITS={
 const SCAT=[['kids','Kids Studio'],['places','Places'],['pro','Pro shoots']];
 const SCENES={
  kids:['Birthday cake-smash studio with balloons','Christmas studio with tree and gifts','Diwali studio with diyas and rangoli','Space theme studio with planets','Garden picnic studio with flowers','Teddy-bear tea party set','Newborn-style cosy studio with soft blankets','Under-the-sea studio set'],
- places:['Eiffel Tower, Paris, golden hour','Santorini white houses and blue domes','Maldives beach at sunset','Swiss Alps meadow','Taj Mahal gardens','Times Square at night','Kyoto street with cherry blossoms','Dubai skyline at dusk'],
+ places:['Eiffel Tower, Paris, golden hour','Santorini white houses and blue domes','Maldives beach at sunset','Swiss Alps village','Taj Mahal gardens','New York city skyline','Kyoto street with cherry blossoms','Dubai skyline at dusk'],
  pro:['Professional LinkedIn headshot, soft grey studio','Luxury hotel lobby','Modern office with glass walls','Fashion magazine editorial studio','Cosy cafe by a window','Wedding reception stage with lights']};
 
 let photos=[],cur=null,S={...DEF},W=0,H=0,out=null,comp=null,compFull=true,compRect=null,replaying=false;
@@ -1342,7 +1342,7 @@ const RATIOS=[[1,1],[2,3],[3,2],[3,4],[4,3],[4,5],[5,4],[9,16],[16,9]];
 function buildPrompt(){const extra=$('#custom').value.trim(),kid=ocat==='kids'||scat==='kids'&&pick&&pick.startsWith('s|');
   const who=kid?'the child':'the person',parts=[];
   if(pick&&pick.startsWith('o|'))parts.push(`Change ${who}'s clothing to: ${pick.slice(2)}. Realistic fabric, natural folds and fit for their body and pose.`);
-  if(pick&&pick.startsWith('s|'))parts.push(`Change only the background and location to: ${pick.slice(2)}. ${kid?'The child stays':'The people stay'} exactly where they are in the frame, same size and pose, standing naturally on the ground with realistic contact shadows; relight them softly to match the new place (light direction, colour temperature, depth of field) so it looks like a real unedited photo taken there.`);
+  if(pick&&pick.startsWith('s|'))parts.push(`Change only the background and location to: ${pick.slice(2)}. ${kid?'The child stays':'The people stay'} exactly where they are in the frame, same size and pose, standing naturally on the ground with realistic contact shadows; relight them softly to match the new place (light direction, colour temperature, depth of field) so it looks like a real unedited photo taken there. Real DSLR photograph, natural light, real textures and materials — not an illustration, not CGI, not a cartoon.`);
   if(extra)parts.push(`Additional request: ${extra}`);
   if(!parts.length)return null;
   return `Edit this photograph. ${parts.join(' ')} Keep ${who}'s face, identity, age, skin tone, hairstyle, expression and body proportions exactly the same — do not beautify or alter facial features. Photorealistic, high detail, true-to-life skin texture, professional camera quality. No text, logos or watermarks.`}
@@ -1373,11 +1373,20 @@ async function hfEdit(space,ep,args,label,t0){if(!GC)GC=await import('./vendor/g
     else if(m.type==='data'&&m.data&&m.data[0]){out=m.data;break}}
   const f=out&&out[0],u=f&&(typeof f==='string'?f:f.url||(f.path&&`${client.config.root}/gradio_api/file=${f.path}`));
   if(!u)throw new Error(err||'no image came back');return await (await fetch(u,tok?{headers:{Authorization:'Bearer '+tok}}:{})).blob()}
+const REAL={'Eiffel Tower, Paris, golden hour':'1511739001486-6bfe10ce785f','Santorini white houses and blue domes':'1613395877344-13d4a8e0d49e','Maldives beach at sunset':'1573843981267-be1999ff37cd','Swiss Alps village':'1527668752968-14dc70a27c95','Taj Mahal gardens':'1564507592333-c60657eea523','New York city skyline':'1492666673288-3c4b4576ad9a','Kyoto street with cherry blossoms':'1524413840807-0c3cb6fa808d','Dubai skyline at dusk':'1512453979798-5ea266f8880c'};
 async function freeStudio(P,prompt,kind){const t0=performance.now();busy('Preparing your photo…');
   const src=P.ops.length?(GPU?await exportGPU(P,1,t=>busy(t)):await exportFull(P,1,t=>busy(t))).blob:P.file;
   const im=await decodeImg(src),iw=im.naturalWidth,ih=im.naturalHeight,k=Math.sqrt(1.05e6/(iw*ih)),sw=Math.max(256,Math.round(iw*k/16)*16),sh=Math.max(256,Math.round(ih*k/16)*16);
-  const c=document.createElement('canvas');c.width=sw;c.height=sh;const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(im,0,0,sw,sh);const up=new File([await canvasBlob(c,'image/jpeg',.95)],'photo.jpg',{type:'image/jpeg'});
-  if(!GC)GC=await import('./vendor/gradio-client.js');const ptxt=prompt+' Keep the exact same people: same faces, identity, hair, expressions, pose, body size and camera framing.';let blob=null,used='',errs=[];
+  const c=document.createElement('canvas');c.width=sw;c.height=sh;const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(im,0,0,sw,sh);let up=new File([await canvasBlob(c,'image/jpeg',.95)],'photo.jpg',{type:'image/jpeg'});
+  let ptxt=prompt+' Keep the exact same people: same faces, identity, hair, expressions, pose, body size and camera framing.';
+  if(kind==='r'){/* a REAL photograph of the place: people are placed into it, then the AI only blends light, colour and shadows */
+    busy('Getting a real photo of '+P._place.replace(/,.*$/,'')+'…');const bgIm=await loadImgW(REAL[P._place],2000);await ensureMask(P);if(!P.mask)throw new Error('Could not separate the people from the background');
+    g.clearRect(0,0,sw,sh);const bs=Math.max(sw/bgIm.naturalWidth,sh/bgIm.naturalHeight),bw=bgIm.naturalWidth*bs,bh=bgIm.naturalHeight*bs;g.drawImage(bgIm,(sw-bw)/2,(sh-bh)/2,bw,bh);
+    const mw0=P.base.width,mh0=P.base.height,mc=document.createElement('canvas');mc.width=mw0;mc.height=mh0;const mg=mc.getContext('2d'),md=mg.createImageData(mw0,mh0);for(let i=0;i<P.mask.length;i++)md.data[i*4+3]=P.mask[i];mg.putImageData(md,0,0);
+    const pc=document.createElement('canvas');pc.width=sw;pc.height=sh;const pg2=pc.getContext('2d');pg2.imageSmoothingQuality='high';pg2.drawImage(im,0,0,sw,sh);pg2.globalCompositeOperation='destination-in';pg2.drawImage(mc,0,0,sw,sh);g.drawImage(pc,0,0);
+    up=new File([await canvasBlob(c,'image/jpeg',.95)],'photo.jpg',{type:'image/jpeg'});
+    ptxt=`This is a real photograph of ${P._place.replace(/,.*$/,'')} with people standing in front of it. Make it look like one real, unedited photo taken there on a phone camera: blend the people naturally into the scene — match the light direction, exposure, colour temperature and contrast to the place, add soft realistic shadows where they stand, and keep the background's real depth of field. Do not change the place or the landmark, and do not change the people's faces, hair, clothes, pose, size or position.`}
+  if(!GC)GC=await import('./vendor/gradio-client.js');let blob=null,used='',errs=[];
   try{blob=await hfEdit('black-forest-labs/FLUX.1-Kontext-Dev','/infer',[GC.handle_file(up),ptxt,42,true,2.5,28],'FLUX Kontext',t0);used='FLUX.1 Kontext'}catch(e){errs.push('FLUX: '+(e.message||e))}
   if(!blob){try{blob=await hfEdit('Qwen/Qwen-Image-Edit','/infer',[GC.handle_file(up),ptxt,42,true,4,30,false],'Qwen Image Edit',t0);used='Qwen Image Edit'}catch(e){errs.push('Qwen: '+(e.message||e))}}
   if(!blob){const all=errs.join(' · ');throw new Error(/quota|zerogpu|log ?in|sign ?in|401|403|exceeded/i.test(all)?((ls.get('roop.hf')||'')?'Your free Hugging Face GPU time for today is used up — try again tomorrow, or use Gemini.':'Hugging Face needs your free token for this — add it in the Enhance tab (Cloud AI → Free Hugging Face token).')+' ('+all.slice(0,160)+')':all.slice(0,260))}
@@ -1389,7 +1398,7 @@ async function freeStudio(P,prompt,kind){const t0=performance.now();busy('Prepar
   const oc=document.createElement('canvas');oc.width=ow;oc.height=oh;const og=oc.getContext('2d',{willReadFrequently:true});og.imageSmoothingQuality='high';
   /* 2) outfits: keep your real background, take the AI only where it changed. scenes: the whole AI picture (natural light, shadows, edges) */
   const mw=384,mh=Math.round(384*oh/ow),smp=el=>{const t=document.createElement('canvas');t.width=mw;t.height=mh;const tg=t.getContext('2d',{willReadFrequently:true});tg.imageSmoothingQuality='high';tg.drawImage(el,0,0,mw,mh);return tg.getImageData(0,0,mw,mh).data};
-  const so=smp(im),sa=smp(ai),N=mw*mh,G=[0,0,0],Ga=[0,0,0];for(let i=0;i<N*4;i+=4)for(let ch=0;ch<3;ch++){G[ch]+=so[i+ch];Ga[ch]+=sa[i+ch]}const gn=kind==='o'?[0,1,2].map(ch=>Math.max(.85,Math.min(1.18,G[ch]/Math.max(1,Ga[ch])))):[1,1,1];
+  const so=smp(im),sa=smp(ai),N=mw*mh,G=[0,0,0],Ga=[0,0,0];for(let i=0;i<N*4;i+=4)for(let ch=0;ch<3;ch++){G[ch]+=so[i+ch];Ga[ch]+=sa[i+ch]}const gn=kind!=='s'?[0,1,2].map(ch=>Math.max(.85,Math.min(1.18,G[ch]/Math.max(1,Ga[ch])))):[1,1,1];
   const lc=document.createElement('canvas');lc.width=ow;lc.height=oh;const lg=lc.getContext('2d',{willReadFrequently:true});lg.imageSmoothingQuality='high';lg.drawImage(ai,0,0,ow,oh);
   if(gn.some(v=>Math.abs(v-1)>.01)){const d=lg.getImageData(0,0,ow,oh),D=d.data;for(let i=0;i<D.length;i+=4){D[i]*=gn[0];D[i+1]*=gn[1];D[i+2]*=gn[2]}lg.putImageData(d,0,0)}
   if(kind==='o'){let m=new Float32Array(N);for(let i=0;i<N;i++){const q=i*4,d=Math.abs(sa[q]*gn[0]-so[q])+Math.abs(sa[q+1]*gn[1]-so[q+1])+Math.abs(sa[q+2]*gn[2]-so[q+2]);m[i]=Math.max(0,Math.min(1,(d-24)/36))}
@@ -1406,7 +1415,7 @@ async function freeStudio(P,prompt,kind){const t0=performance.now();busy('Prepar
       const Ld=Lg.getImageData(0,0,rw,rh),A=Ld.data,B=og.getImageData(rx,ry,rw,rh).data,qcx=(q.b[0]+q.b[2])/2-rx,qcy=(q.b[1]+q.b[3])/2-ry+qh*.04;
       const st=[[0,0,0],[0,0,0],[0,0,0],[0,0,0]];let n=0;for(let y=0;y<rh;y++)for(let x=0;x<rw;x++){if(ell(x,y,qcx,qcy,qw*.36,qh*.42,.01)<1)continue;const i=(y*rw+x)*4;if(!A[i+3])continue;n++;for(let ch=0;ch<3;ch++){st[0][ch]+=A[i+ch];st[1][ch]+=A[i+ch]*A[i+ch];st[2][ch]+=B[i+ch];st[3][ch]+=B[i+ch]*B[i+ch]}}
       if(n<20)continue;const mo=st[0].map(v=>v/n),ma=st[2].map(v=>v/n),so2=st[1].map((v,ch)=>Math.sqrt(Math.max(1,v/n-mo[ch]*mo[ch]))),sa2=st[3].map((v,ch)=>Math.sqrt(Math.max(1,v/n-ma[ch]*ma[ch])));
-      const kt=kind==='o'?.35:.6;/* how much the face takes on the new light */
+      const kt=kind==='o'?.35:kind==='r'?.25:.6;/* how much the face takes on the new light */
       for(let y=0;y<rh;y++)for(let x=0;x<rw;x++){const i=(y*rw+x)*4,al=ell(x,y,qcx,qcy,qw*.56,qh*.66,.38)*(A[i+3]/255);
         for(let ch=0;ch<3;ch++){const v=A[i+ch],t=(v-mo[ch])*Math.max(.7,Math.min(1.4,sa2[ch]/so2[ch]))+ma[ch];A[i+ch]=v+(t-v)*kt}A[i+3]=255*al}
       Lg.putImageData(Ld,0,0);og.drawImage(L,rx,ry);kept++}}catch(e){console.warn('face keep',e)}
@@ -1425,7 +1434,7 @@ async function freeScene(P,scene,extra){const t0=performance.now();busy('Prepari
   busy('Cutting out your people…');await (P.maskP||Promise.resolve());const img=await decodeImg(blob);return{img,used,secs:Math.round((performance.now()-t0)/1000)}}
 
 $('#genBtn').onclick=async()=>{if(!cur)return toast('Choose a photo first');const prompt=buildPrompt();if(!prompt)return toast('Pick an outfit or scene, or describe what you want');
-  if(stEng==='free'){const P=cur,kind=pick&&pick.startsWith('s|')?'s':'o';$('#genBtn').disabled=true;
+  if(stEng==='free'){const P=cur,place=pick&&pick.startsWith('s|')?pick.slice(2):null,kind=place&&REAL[place]?'r':place?'s':'o';P._place=place;$('#genBtn').disabled=true;
     try{const r=await freeStudio(P,prompt,kind),im=await decodeImg(r.res);
       P.bv=(P.bv||0)+1;P.file=r.res;P.ai=null;P.pf=null;P.ops=[];P.iw=im.naturalWidth;P.ih=im.naturalHeight;P.base=toBase(im,P.iw,P.ih);P.w0=P.base.width;P.ref=copyID(P.base);P.faces=[];dropMask(P);P.thumb=thumbOf(P.base);
       setDims();bgC.key=null;syncUI();req();commit('geo');renderStrip();$('#genInfo').textContent=`✓ Done with ${r.used} in ${r.secs}s — ${r.kept?`${r.kept} of ${r.faces} real face(s) put back`:'no face found, AI result used'}; saved at ${P.iw}×${P.ih}. Undo brings the previous version back.`;toast('Done — tap Full screen to compare')}
