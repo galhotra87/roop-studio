@@ -207,7 +207,7 @@ details.key summary{font-weight:700;cursor:pointer;min-height:28px}
     <p class="sm">Save renders at full camera resolution or Pro 2× (up to 50 MP) with every edit re-applied to the original pixels, as a high-quality camera-style JPEG.</p>
     <button class="lnk" id="goUltra">Save in AI Ultra (up to 50 MP) →</button><br>
     <button class="lnk" id="resetAll">Reset all edits on this photo</button>
-    <p class="sm">App version 24</p>
+    <p class="sm">App version 25</p>
   </div>
   <div class="pane" data-pane="studio">
     <h2>Outfit</h2>
@@ -1366,15 +1366,25 @@ let stEng=ls.get('roop.steng')||'free';
 function stUI(){$$('[data-se]').forEach(b=>b.classList.toggle('on',b.dataset.se===stEng));$('#keyBox').style.display=stEng==='gem'?'':'none';
   $('#stNote').innerHTML=stEng==='free'?'Free — runs on Hugging Face (FLUX.1 Kontext, falls back to Qwen Image Edit). Uses the same free Hugging Face token as Cloud AI (set it in the Enhance tab); a free account covers several outfits a day. Takes about 20–60 s.':'Google Gemini with your own API key (paid per image).'}
 $('#stEng').onclick=e=>{const b=e.target.closest('[data-se]');if(!b)return;stEng=b.dataset.se;ls.set('roop.steng',stEng);stUI()};stUI();
-async function hfEdit(space,ep,args,label,t0){if(!GC)GC=await import('./vendor/gradio-client.js');const tok=(ls.get('roop.hf')||'').trim();
-  busy(`Connecting to ${label}…`);const client=await GC.Client.connect(space,tok?{token:tok}:{});const job=client.submit(ep,args);let out=null,err='';
-  for await(const m of job){const st=m.type==='status'?m:null;if(st&&st.stage==='error'){err=st.message||'error';break}if(m.type==='unexpected_error'){err=(m.status&&m.status.message)||m.message||'unexpected error';break}
-    if(st){const el=Math.round((performance.now()-t0)/1000);busy(st.position>0?`${label}: waiting in queue — position ${st.position+1}… (${el}s)`:`${label} is dressing your photo… ${el}s`)}
-    else if(m.type==='data'&&m.data&&m.data[0]){out=m.data;break}}
-  const f=out&&out[0],u=f&&(typeof f==='string'?f:f.url||(f.path&&`${client.config.root}/gradio_api/file=${f.path}`));
-  if(!u)throw new Error(err||'no image came back');return await (await fetch(u,tok?{headers:{Authorization:'Bearer '+tok}}:{})).blob()}
+async function hfEdit(space,ep,args,label,t0,tries=2){if(!GC)GC=await import('./vendor/gradio-client.js');const tok=(ls.get('roop.hf')||'').trim();let lastErr='';
+  for(let attempt=1;attempt<=tries;attempt++){const log=[];let out=null,err='',client=null;
+    try{busy(`Connecting to ${label}${attempt>1?' (retry)':''}…`);client=await GC.Client.connect(space,tok?{token:tok}:{});const job=client.submit(ep,args);
+      for await(const m of job){log.push([m.type,m.stage||m.level||'',String(m.message||m.log||m.title||'')].join(':').slice(0,160));
+        if(m.type==='log'&&/error|warn/i.test(m.level||'')&&m.log)err=String(m.log);
+        if(m.type==='status'&&(m.stage==='error'||m.success===false)){err=String(m.message||m.title||err||'the server stopped with an error');break}
+        if(m.type==='unexpected_error'){err=String((m.status&&m.status.message)||m.message||'unexpected error');break}
+        if(m.type==='status'){const el=Math.round((performance.now()-t0)/1000);busy(m.position>0?`${label}: waiting in queue — position ${m.position+1}… (${el}s)`:`${label} is working on your photo… ${el}s · keep the app open`)}
+        else if(m.type==='data'&&m.data&&m.data[0]){out=m.data;break}}}
+    catch(e){err=String(e&&e.message||e)}
+    const f=out&&out[0],u=f&&(typeof f==='string'?f:f.url||(f.path&&client&&`${client.config.root}/gradio_api/file=${f.path}`));
+    if(u){try{return await (await fetch(u,tok?{headers:{Authorization:'Bearer '+tok}}:{})).blob()}catch(e){err='could not download the result: '+(e.message||e)}}
+    console.warn(label,'log',log);lastErr=err||(document.hidden?'':'')||'the connection was interrupted before the picture came back'+(log.length?` (last: ${log.slice(-2).join(' | ')})`:'');
+    if(/quota|exceeded|log ?in|sign ?in|401|403|nsfw|not allowed/i.test(lastErr))break;if(attempt<tries){busy(`${label}: trying again…`);await new Promise(r=>setTimeout(r,2500))}}
+  throw new Error(lastErr)}
 const REAL={'Eiffel Tower, Paris, golden hour':'1511739001486-6bfe10ce785f','Santorini white houses and blue domes':'1613395877344-13d4a8e0d49e','Maldives beach at sunset':'1573843981267-be1999ff37cd','Swiss Alps village':'1527668752968-14dc70a27c95','Taj Mahal gardens':'1564507592333-c60657eea523','New York city skyline':'1492666673288-3c4b4576ad9a','Kyoto street with cherry blossoms':'1524413840807-0c3cb6fa808d','Dubai skyline at dusk':'1512453979798-5ea266f8880c'};
-async function freeStudio(P,prompt,kind){const t0=performance.now();busy('Preparing your photo…');
+let WL=null;async function wake(on){try{if(on&&!WL&&navigator.wakeLock){WL=await navigator.wakeLock.request('screen');WL.addEventListener('release',()=>{WL=null})}else if(!on&&WL){await WL.release();WL=null}}catch(e){}}
+async function freeStudio(P,prompt,kind){await wake(true);try{return await freeStudio2(P,prompt,kind)}finally{wake(false)}}
+async function freeStudio2(P,prompt,kind){const t0=performance.now();busy('Preparing your photo…');
   const src=P.ops.length?(GPU?await exportGPU(P,1,t=>busy(t)):await exportFull(P,1,t=>busy(t))).blob:P.file;
   const im=await decodeImg(src),iw=im.naturalWidth,ih=im.naturalHeight,k=Math.sqrt(1.05e6/(iw*ih)),sw=Math.max(256,Math.round(iw*k/16)*16),sh=Math.max(256,Math.round(ih*k/16)*16);
   const c=document.createElement('canvas');c.width=sw;c.height=sh;const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(im,0,0,sw,sh);let up=new File([await canvasBlob(c,'image/jpeg',.95)],'photo.jpg',{type:'image/jpeg'});
@@ -1389,7 +1399,7 @@ async function freeStudio(P,prompt,kind){const t0=performance.now();busy('Prepar
   if(!GC)GC=await import('./vendor/gradio-client.js');let blob=null,used='',errs=[];
   try{blob=await hfEdit('black-forest-labs/FLUX.1-Kontext-Dev','/infer',[GC.handle_file(up),ptxt,42,true,2.5,28],'FLUX Kontext',t0);used='FLUX.1 Kontext'}catch(e){errs.push('FLUX: '+(e.message||e))}
   if(!blob){try{blob=await hfEdit('Qwen/Qwen-Image-Edit','/infer',[GC.handle_file(up),ptxt,42,true,4,30,false],'Qwen Image Edit',t0);used='Qwen Image Edit'}catch(e){errs.push('Qwen: '+(e.message||e))}}
-  if(!blob){const all=errs.join(' · ');throw new Error(/quota|zerogpu|log ?in|sign ?in|401|403|exceeded/i.test(all)?((ls.get('roop.hf')||'')?'Your free Hugging Face GPU time for today is used up — try again tomorrow, or use Gemini.':'Hugging Face needs your free token for this — add it in the Enhance tab (Cloud AI → Free Hugging Face token).')+' ('+all.slice(0,160)+')':all.slice(0,260))}
+  if(!blob){const all=errs.join(' · ');throw new Error(/quota|zerogpu|log ?in|sign ?in|401|403|exceeded/i.test(all)?((ls.get('roop.hf')||'')?'Your free Hugging Face GPU time for today is used up — it refills daily; try again later, or use Gemini.':'Hugging Face needs your free token for this — add it in the Enhance tab (Cloud AI → Free Hugging Face token).')+' ('+all.slice(0,160)+')':/interrupted/.test(all)?'The connection to the free AI was cut before the picture came back. This happens when the screen locks or you switch apps while it works, or when the free server is overloaded. Keep the app open on screen and try again. ('+all.slice(0,180)+')':all.slice(0,260))}
   /* 1) make the AI picture as sharp as a camera photo: Real-ESRGAN on the phone (falls back to a plain resize) */
   let big=blob;try{const r=await srCore(blob,1.1e6,17e6,'Sharpening the AI result on your phone: ',null,false);big=r.blob}catch(e){console.warn('sr',e)}
   busy('Blending with your photo…');await tick();
