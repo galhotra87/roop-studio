@@ -207,7 +207,7 @@ details.key summary{font-weight:700;cursor:pointer;min-height:28px}
     <p class="sm">Save renders at full camera resolution or Pro 2× (up to 50 MP) with every edit re-applied to the original pixels, as a high-quality camera-style JPEG.</p>
     <button class="lnk" id="goUltra">Save in AI Ultra (up to 50 MP) →</button><br>
     <button class="lnk" id="resetAll">Reset all edits on this photo</button>
-    <p class="sm">App version 21</p>
+    <p class="sm">App version 22</p>
   </div>
   <div class="pane" data-pane="studio">
     <h2>Outfit</h2>
@@ -700,7 +700,7 @@ function flushNow(){dirty={x:0,y:0,w:W,h:H};compFull=true;if(raf){cancelAnimatio
 const copyID=d=>new ImageData(new Uint8ClampedArray(d.data),d.width,d.height);
 let pid=0;
 function thumbOf(base){const t=document.createElement('canvas'),sc=110/Math.max(base.width,base.height);t.width=Math.round(base.width*sc);t.height=Math.round(base.height*sc);t.getContext('2d').drawImage(idCanvas(base),0,0,t.width,t.height);return t.toDataURL('image/jpeg',.8)}
-function newPhoto(base,name,file,iw,ih){const p={id:++pid,name,file,iw:iw||base.width,ih:ih||base.height,w0:base.width,base,ref:copyID(base),S:{...(sync&&cur?cur.S:DEF)},faces:[],ops:[],hist:[],hi:-1,mask:null,maskP:null,maskState:'none',thumb:thumbOf(base)};
+function newPhoto(base,name,file,iw,ih){const p={id:++pid,name,file,file0:file,iw:iw||base.width,ih:ih||base.height,w0:base.width,base,ref:copyID(base),S:{...(sync&&cur?cur.S:DEF)},faces:[],ops:[],hist:[],hi:-1,mask:null,maskP:null,maskState:'none',thumb:thumbOf(base)};
   p.hist=[{base:p.base,ref:p.ref,S:{...p.S},faces:[],ops:[],file,iw:p.iw,ih:p.ih,w0:p.w0}];p.base=copyID(base);p.hi=0;if(p.S.bg!=='none')p.needFit=true;return p}
 function commit(kind,o={}){const P=cur;if(!P)return;const p=P.hist[P.hi];const e={base:kind||!p?copyID(P.base):p.base,ref:kind==='geo'||!p?P.ref:p.ref,S:{...S},faces:P.faces.slice(),ops:P.ops.slice(),file:P.file,iw:P.iw,ih:P.ih,w0:P.w0};
   P.hist=P.hist.slice(0,P.hi+1);P.hist.push(e);if(P.hist.length>12)P.hist.shift();P.hi=P.hist.length-1;updUR();
@@ -880,8 +880,12 @@ cmp.addEventListener('keydown',e=>{if(e.key===' '||e.key==='Enter')cmpOn(e)});cm
 
 /* ---------- full screen view: whole photo, before/after side by side, slider ---------- */
 const FS={m:'side',z:1,x:0,y:0,sp:.5,A:null,B:null,ptr:new Map(),g:null,tap:0};
-function fsCanvases(){const a=document.createElement('canvas');a.width=cv.width;a.height=cv.height;a.getContext('2d').drawImage(cv,0,0);
-  const im=cur.ref.width===W&&cur.ref.height===H?cur.ref:cur.base,b=document.createElement('canvas');b.width=im.width;b.height=im.height;b.getContext('2d').putImageData(im,0,0);FS.A=a;FS.B=b}
+async function fsCanvases(){const a=document.createElement('canvas');a.width=cv.width;a.height=cv.height;a.getContext('2d').drawImage(cv,0,0);FS.A=a;
+  /* Before = the photo exactly as you first uploaded it (not the last step) */
+  const b=document.createElement('canvas');try{const im=await decodeImg(cur.file0||cur.file),ar=im.naturalWidth/im.naturalHeight,same=Math.abs(ar-W/H)<.02;
+    if(same){b.width=W;b.height=H}else{const k=Math.min(1,1800/Math.max(im.naturalWidth,im.naturalHeight));b.width=Math.round(im.naturalWidth*k);b.height=Math.round(im.naturalHeight*k)}
+    const g=b.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(im,0,0,b.width,b.height)}
+  catch(e){const im=cur.hist[0]&&cur.hist[0].ref||cur.ref;b.width=im.width;b.height=im.height;b.getContext('2d').putImageData(im,0,0)}FS.B=b}
 function fsBuild(){const v=$('#fsv');v.innerHTML='';const r=v.getBoundingClientRect(),pa=W/H,side=FS.m==='side',col=side&&pa>r.width/r.height*2*.85;v.classList.toggle('col',col);
   const mk=(cvs,label,right)=>{const p=document.createElement('div');p.className='fsp';const c=document.createElement('canvas');c.width=cvs.width;c.height=cvs.height;c.getContext('2d').drawImage(cvs,0,0);p.appendChild(c);
     if(label){const l=document.createElement('span');l.className='lb'+(right?' r':'');l.textContent=label;p.appendChild(l)}v.appendChild(p);return p};
@@ -896,7 +900,7 @@ function fsApply(){$$('#fsv .fsp').forEach(p=>{const r=p.getBoundingClientRect()
     cs.forEach(k=>{k.style.width=c.width*f+'px';k.style.height=c.height*f+'px';k.style.transform=`translate(-50%,-50%) translate(${FS.x}px,${FS.y}px) scale(${FS.z})`});
     const sl=p.querySelector('.split');if(sl){const left=r.width*FS.sp;sl.style.left=left+'px';const bf=p.querySelector('canvas.bf');bf.style.clipPath=`inset(0 0 0 0)`;
       /* clip the Before layer to the part of the screen left of the line */const br=bf.getBoundingClientRect(),cut=Math.max(0,Math.min(br.width,r.left+left-br.left))/br.width*100;bf.style.clipPath=`inset(0 ${100-cut}% 0 0)`}})}
-function fsOpen(){if(!cur)return;fsCanvases();FS.z=1;FS.x=FS.y=0;FS.sp=.5;$('#fs').hidden=false;requestAnimationFrame(fsBuild)}
+async function fsOpen(){if(!cur)return;await fsCanvases();FS.z=1;FS.x=FS.y=0;FS.sp=.5;$('#fs').hidden=false;requestAnimationFrame(fsBuild)}
 $('#fsOpen').onclick=fsOpen;$('#fsX').onclick=()=>{$('#fs').hidden=true;$('#fsv').innerHTML='';FS.A=FS.B=null};
 $('#fsSeg').onclick=e=>{const b=e.target.closest('[data-m]');if(!b)return;FS.m=b.dataset.m;FS.z=1;FS.x=FS.y=0;fsBuild()};
 addEventListener('resize',()=>{if(!$('#fs').hidden)fsBuild()});
@@ -1395,8 +1399,27 @@ async function freeStudio(P,prompt,kind){const t0=performance.now();busy('Prepar
   og.drawImage(im,0,0,ow,oh);og.drawImage(lc,0,0);
   const res=await canvasBlob(oc,'image/jpeg',.96);return{res,used,faces:faces.length,secs:Math.round((performance.now()-t0)/1000)}}
 
+
+async function freeScene(P,scene,extra){const t0=performance.now();busy('Preparing your photo…');
+  const src=P.ops.length?(GPU?await exportGPU(P,1,t=>busy(t)):await exportFull(P,1,t=>busy(t))).blob:P.file;
+  const im=await decodeImg(src),iw=im.naturalWidth,ih=im.naturalHeight,k=Math.sqrt(1.05e6/(iw*ih)),sw=Math.max(256,Math.round(iw*k/16)*16),sh=Math.max(256,Math.round(ih*k/16)*16);
+  const c=document.createElement('canvas');c.width=sw;c.height=sh;const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(im,0,0,sw,sh);const up=new File([await canvasBlob(c,'image/jpeg',.95)],'photo.jpg',{type:'image/jpeg'});
+  if(!GC)GC=await import('./vendor/gradio-client.js');ensureMask(P);
+  const ptxt=`Remove all the people from this photo completely and show the empty place. Change the location to: ${scene}.${extra?' '+extra+'.':''} Keep the same camera position, viewing angle, eye level, lens and framing as this photo, with the light coming from the same direction. Only the empty location — no people, no text. Photorealistic photograph.`;
+  let blob=null,used='',errs=[];
+  try{blob=await hfEdit('black-forest-labs/FLUX.1-Kontext-Dev','/infer',[GC.handle_file(up),ptxt,42,true,2.5,28],'FLUX Kontext',t0);used='FLUX.1 Kontext'}catch(e){errs.push('FLUX: '+(e.message||e))}
+  if(!blob){try{blob=await hfEdit('Qwen/Qwen-Image-Edit','/infer',[GC.handle_file(up),ptxt,42,true,4,30,false],'Qwen Image Edit',t0);used='Qwen Image Edit'}catch(e){errs.push('Qwen: '+(e.message||e))}}
+  if(!blob){const all=errs.join(' · ');throw new Error(/quota|zerogpu|log ?in|sign ?in|401|403|exceeded/i.test(all)?'Your free Hugging Face GPU time is used up or the token is missing — try later, or add the token in the Enhance tab. ('+all.slice(0,140)+')':all.slice(0,260))}
+  busy('Cutting out your people…');await (P.maskP||Promise.resolve());const img=await decodeImg(blob);return{img,used,secs:Math.round((performance.now()-t0)/1000)}}
+
 $('#genBtn').onclick=async()=>{if(!cur)return toast('Choose a photo first');const prompt=buildPrompt();if(!prompt)return toast('Pick an outfit or scene, or describe what you want');
-  if(stEng==='free'){const P=cur,kind=pick&&pick.startsWith('o|')?'o':'s';$('#genBtn').disabled=true;
+  if(stEng==='free'&&pick&&pick.startsWith('s|')){const P=cur;$('#genBtn').disabled=true;
+    try{const r=await freeScene(P,pick.slice(2),$('#custom').value.trim()),id='ai'+Date.now();BGS.push({id,n:'AI: '+pick.slice(2).slice(0,22),c:'mine trend',k:'img',img:r.img});
+      Object.assign(S,{autofit:0,pScale:100,pX:0,pY:0,shadow:1,bgBlur:Math.max(S.bgBlur,4),blend:Math.max(S.blend,60)});setBg(id);
+      $('#genInfo').textContent=`✓ New scene made with ${r.used} in ${r.secs}s. Your people are your real full-resolution photo cut out and placed into it — faces untouched. Fine-tune in the Backdrop tab (size, position, blend, shadow). Undo brings the previous version back.`;toast('Scene ready — tap Full screen to compare')}
+    catch(e){console.error(e);$('#genInfo').textContent='✗ Not applied — '+String(e&&e.message||e);toast('AI Studio: '+String(e&&e.message||e).slice(0,120))}
+    finally{busy(null);$('#genBtn').disabled=false}return}
+  if(stEng==='free'){const P=cur,kind='o';$('#genBtn').disabled=true;
     try{const r=await freeStudio(P,prompt,kind),im=await decodeImg(r.res);
       P.bv=(P.bv||0)+1;P.file=r.res;P.ai=null;P.pf=null;P.ops=[];P.iw=im.naturalWidth;P.ih=im.naturalHeight;P.base=toBase(im,P.iw,P.ih);P.w0=P.base.width;P.ref=copyID(P.base);P.faces=[];dropMask(P);P.thumb=thumbOf(P.base);
       setDims();bgC.key=null;syncUI();req();commit('geo');renderStrip();$('#genInfo').textContent=`✓ Done with ${r.used} in ${r.secs}s — ${r.faces?'your real face was kept':'no face found, whole result used'}; saved at ${P.iw}×${P.ih}. Undo brings the previous version back.`;toast('Done — tap Full screen to compare')}
