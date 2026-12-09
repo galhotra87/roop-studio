@@ -207,7 +207,7 @@ details.key summary{font-weight:700;cursor:pointer;min-height:28px}
     <p class="sm">Save renders at full camera resolution or Pro 2× (up to 50 MP) with every edit re-applied to the original pixels, as a high-quality camera-style JPEG.</p>
     <button class="lnk" id="goUltra">Save in AI Ultra (up to 50 MP) →</button><br>
     <button class="lnk" id="resetAll">Reset all edits on this photo</button>
-    <p class="sm">App version 20</p>
+    <p class="sm">App version 21</p>
   </div>
   <div class="pane" data-pane="studio">
     <h2>Outfit</h2>
@@ -218,8 +218,10 @@ details.key summary{font-weight:700;cursor:pointer;min-height:28px}
     <div class="og" id="scenes"></div>
     <h2>Or describe it</h2>
     <textarea class="fld" id="custom" placeholder="e.g. wearing a maroon velvet blazer, standing in a sunlit library"></textarea>
+    <div class="chips" id="stEng"><button class="chip" data-se="free">Free AI (Hugging Face)</button><button class="chip" data-se="gem">Gemini (paid)</button></div>
+    <p class="sm" id="stNote"></p>
     <button class="big" id="genBtn">Generate with AI</button>
-    <p class="sm" id="genInfo">Face, pose and identity are kept; only the outfit or scene changes. Result replaces this photo (Undo brings it back).</p>
+    <p class="sm" id="genInfo">Your real face is kept pixel-for-pixel; only the outfit or scene changes, at your photo’s full resolution. Result replaces this photo (Undo brings it back).</p>
     <details class="key" id="keyBox"><summary>AI Studio settings</summary>
       <p class="sm">Uses Google Gemini image editing with your own API key (Google bills you per image, roughly a few cents). Get a key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. The key stays on this device; photos you generate are sent to Google.</p>
       <input class="fld" id="apiKey" type="password" autocomplete="off" placeholder="Paste Gemini API key">
@@ -996,8 +998,10 @@ function prewarm(){if(engine!=='hd'||FR||frP)return;const go=()=>frSessions().ca
 
 /* ---------- AI face restore: YOLOv8-face detects faces, GPEN-BFR-256 rebuilds them (runs on the phone) ---------- */
 let FD=null,FR=null,frP=null;
+let fdP=null;function fdSession(){if(FD)return Promise.resolve();if(fdP)return fdP;fdP=(async()=>{await ortLoad();FD=await ortMk('vendor/models/yoloface_8n.onnx')})();fdP.catch(()=>{fdP=null});return fdP}
+async function ortMk(u){const url=new URL(u,location.href).href;if(navigator.gpu&&FEP!=='wasm'){try{const x=await ORT.InferenceSession.create(url,{executionProviders:['webgpu']});FEP='webgpu';return x}catch(e){console.warn('webgpu',e)}}FEP='wasm';return ORT.InferenceSession.create(url,{executionProviders:['wasm']})}
 function frSessions(){if(FR)return Promise.resolve();if(frP)return frP;frP=(async()=>{await ortLoad();const mk=async u=>{const url=new URL(u,location.href).href;if(navigator.gpu&&FEP!=='wasm'){try{const x=await ORT.InferenceSession.create(url,{executionProviders:['webgpu']});FEP='webgpu';return x}catch(e){console.warn('webgpu',e)}}FEP='wasm';return ORT.InferenceSession.create(url,{executionProviders:['wasm']})};
-  FD=await mk('vendor/models/yoloface_8n.onnx');FR=await mk('vendor/models/gpen_bfr_256.onnx')})();frP.catch(()=>{frP=null});return frP}
+  await fdSession();FR=await mk('vendor/models/gpen_bfr_256.onnx')})();frP.catch(()=>{frP=null});return frP}
 const ARC=[[0.36167656,0.40387734],[0.63696719,0.40235469],[0.50019687,0.56044219],[0.38710391,0.72160547],[0.61507734,0.72034453]];
 function simT(src,dst){const n=src.length,ms=[0,0],md=[0,0];src.forEach(p=>{ms[0]+=p[0]/n;ms[1]+=p[1]/n});dst.forEach(p=>{md[0]+=p[0]/n;md[1]+=p[1]/n});
   let sxx=0,sxy=0,ss=0;for(let i=0;i<n;i++){const a=src[i][0]-ms[0],b=src[i][1]-ms[1],c=dst[i][0]-md[0],d=dst[i][1]-md[1];sxx+=a*c+b*d;sxy+=a*d-b*c;ss+=a*a+b*b}
@@ -1350,7 +1354,54 @@ async function gemini(prompt,blob,size='2K'){const key=($('#apiKey').value||'').
   if(!p){const t=parts.find(x=>x.text);throw new Error(t?t.text.slice(0,160):'The AI returned no image (it may have declined this request)')}
   const d=p.inlineData||p.inline_data,bin=atob(d.data),u8=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);
   return new Blob([u8],{type:d.mimeType||d.mime_type||'image/png'})}
+
+/* ---------- AI Studio, free engine: FLUX.1 Kontext (fallback Qwen-Image-Edit) on Hugging Face ZeroGPU ----------
+   The AI edits a ~1 MP copy; we then put back only what changed (the outfit / the scene) onto the full-resolution
+   original, and keep the real face pixels so the person always looks exactly like themselves. */
+let stEng=ls.get('roop.steng')||'free';
+function stUI(){$$('[data-se]').forEach(b=>b.classList.toggle('on',b.dataset.se===stEng));$('#keyBox').style.display=stEng==='gem'?'':'none';
+  $('#stNote').innerHTML=stEng==='free'?'Free — runs on Hugging Face (FLUX.1 Kontext, falls back to Qwen Image Edit). Uses the same free Hugging Face token as Cloud AI (set it in the Enhance tab); a free account covers several outfits a day. Takes about 20–60 s.':'Google Gemini with your own API key (paid per image).'}
+$('#stEng').onclick=e=>{const b=e.target.closest('[data-se]');if(!b)return;stEng=b.dataset.se;ls.set('roop.steng',stEng);stUI()};stUI();
+async function hfEdit(space,ep,args,label,t0){if(!GC)GC=await import('./vendor/gradio-client.js');const tok=(ls.get('roop.hf')||'').trim();
+  busy(`Connecting to ${label}…`);const client=await GC.Client.connect(space,tok?{token:tok}:{});const job=client.submit(ep,args);let out=null,err='';
+  for await(const m of job){const st=m.type==='status'?m:null;if(st&&st.stage==='error'){err=st.message||'error';break}if(m.type==='unexpected_error'){err=(m.status&&m.status.message)||m.message||'unexpected error';break}
+    if(st){const el=Math.round((performance.now()-t0)/1000);busy(st.position>0?`${label}: waiting in queue — position ${st.position+1}… (${el}s)`:`${label} is dressing your photo… ${el}s`)}
+    else if(m.type==='data'&&m.data&&m.data[0]){out=m.data;break}}
+  const f=out&&out[0],u=f&&(typeof f==='string'?f:f.url||(f.path&&`${client.config.root}/gradio_api/file=${f.path}`));
+  if(!u)throw new Error(err||'no image came back');return await (await fetch(u,tok?{headers:{Authorization:'Bearer '+tok}}:{})).blob()}
+async function freeStudio(P,prompt,kind){const t0=performance.now();busy('Preparing your photo…');
+  const src=P.ops.length?(GPU?await exportGPU(P,1,t=>busy(t)):await exportFull(P,1,t=>busy(t))).blob:P.file;
+  const im=await decodeImg(src),iw=im.naturalWidth,ih=im.naturalHeight,k=Math.sqrt(1.05e6/(iw*ih)),sw=Math.max(256,Math.round(iw*k/16)*16),sh=Math.max(256,Math.round(ih*k/16)*16);
+  const c=document.createElement('canvas');c.width=sw;c.height=sh;const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(im,0,0,sw,sh);const up=new File([await canvasBlob(c,'image/jpeg',.95)],'photo.jpg',{type:'image/jpeg'});
+  if(!GC)GC=await import('./vendor/gradio-client.js');const ptxt=prompt+' Keep the exact same face, identity, hairstyle, expression, pose, hands and camera framing.';let blob=null,used='',errs=[];
+  try{blob=await hfEdit('black-forest-labs/FLUX.1-Kontext-Dev','/infer',[GC.handle_file(up),ptxt,42,true,2.5,28],'FLUX Kontext',t0);used='FLUX.1 Kontext'}catch(e){errs.push('FLUX: '+(e.message||e))}
+  if(!blob){try{blob=await hfEdit('Qwen/Qwen-Image-Edit','/infer',[GC.handle_file(up),ptxt,42,true,4,30,false],'Qwen Image Edit',t0);used='Qwen Image Edit'}catch(e){errs.push('Qwen: '+(e.message||e))}}
+  if(!blob){const all=errs.join(' · ');throw new Error(/quota|zerogpu|log ?in|sign ?in|401|403|exceeded/i.test(all)?((ls.get('roop.hf')||'')?'Your free Hugging Face GPU time for today is used up — try again tomorrow, or use Gemini.':'Hugging Face needs your free token for this — add it in the Enhance tab (Cloud AI → Free Hugging Face token).')+' ('+all.slice(0,160)+')':all.slice(0,260))}
+  busy('Fitting the result onto your full-resolution photo…');await tick();
+  const ai=await decodeImg(blob),sc=Math.min(1,Math.sqrt(16e6/(iw*ih))),ow=Math.round(iw*sc),oh=Math.round(ih*sc);
+  /* faces of the original (kept exactly) */let faces=[];try{await fdSession();const fcv=document.createElement('canvas');fcv.width=ow;fcv.height=oh;fcv.getContext('2d').drawImage(im,0,0,ow,oh);faces=await detectFaces(fcv)}catch(e){console.warn('faces',e)}
+  /* change mask on a small grid */const mw=384,mh=Math.round(384*oh/ow),sm=el=>{const t=document.createElement('canvas');t.width=mw;t.height=mh;const tg=t.getContext('2d',{willReadFrequently:true});tg.imageSmoothingQuality='high';tg.drawImage(el,0,0,mw,mh);return tg.getImageData(0,0,mw,mh).data};
+  const so=sm(im),sa=sm(ai),N=mw*mh,G=[0,0,0],Ga=[0,0,0];for(let i=0;i<N*4;i+=4)for(let ch=0;ch<3;ch++){G[ch]+=so[i+ch];Ga[ch]+=sa[i+ch]}const gn=[0,1,2].map(ch=>Math.max(.85,Math.min(1.18,G[ch]/Math.max(1,Ga[ch]))));
+  let m=new Float32Array(N);for(let i=0;i<N;i++){const q=i*4,d=Math.abs(sa[q]*gn[0]-so[q])+Math.abs(sa[q+1]*gn[1]-so[q+1])+Math.abs(sa[q+2]*gn[2]-so[q+2]);m[i]=kind==='o'?Math.max(0,Math.min(1,(d-24)/36)):1}
+  if(kind==='o'){m=blur3(m,mw,mh,5);for(let i=0;i<N;i++)m[i]=m[i]>.22?1:m[i]/.22;m=blur3(m,mw,mh,3)}
+  const fs=mw/ow;for(const f of faces){const fw=(f.b[2]-f.b[0])*fs,fh=(f.b[3]-f.b[1])*fs,cx=(f.b[0]+f.b[2])/2*fs,cy=(f.b[1]+f.b[3])/2*fs-fh*.08;
+    for(let y=0;y<mh;y++)for(let x=0;x<mw;x++){const e=ell(x,y,cx,cy,fw*.56,fh*.66,.4);if(e)m[y*mw+x]*=1-e}}
+  const mc=document.createElement('canvas');mc.width=mw;mc.height=mh;const mg=mc.getContext('2d'),md=mg.createImageData(mw,mh);for(let i=0;i<N;i++){md.data[i*4+3]=255*m[i]}mg.putImageData(md,0,0);
+  /* compose at full resolution: original, then the AI result where it changed (colour-matched), then the real face on top */
+  const oc=document.createElement('canvas');oc.width=ow;oc.height=oh;const og=oc.getContext('2d');og.imageSmoothingQuality='high';
+  const lc=document.createElement('canvas');lc.width=ow;lc.height=oh;const lg=lc.getContext('2d');lg.imageSmoothingQuality='high';lg.drawImage(ai,0,0,ow,oh);
+  if(gn.some(v=>Math.abs(v-1)>.01)){const d=lg.getImageData(0,0,ow,oh),D=d.data;for(let i=0;i<D.length;i+=4){D[i]*=gn[0];D[i+1]*=gn[1];D[i+2]*=gn[2]}lg.putImageData(d,0,0)}
+  lg.globalCompositeOperation='destination-in';lg.drawImage(mc,0,0,ow,oh);lg.globalCompositeOperation='source-over';
+  og.drawImage(im,0,0,ow,oh);og.drawImage(lc,0,0);
+  const res=await canvasBlob(oc,'image/jpeg',.96);return{res,used,faces:faces.length,secs:Math.round((performance.now()-t0)/1000)}}
+
 $('#genBtn').onclick=async()=>{if(!cur)return toast('Choose a photo first');const prompt=buildPrompt();if(!prompt)return toast('Pick an outfit or scene, or describe what you want');
+  if(stEng==='free'){const P=cur,kind=pick&&pick.startsWith('o|')?'o':'s';$('#genBtn').disabled=true;
+    try{const r=await freeStudio(P,prompt,kind),im=await decodeImg(r.res);
+      P.bv=(P.bv||0)+1;P.file=r.res;P.ai=null;P.pf=null;P.ops=[];P.iw=im.naturalWidth;P.ih=im.naturalHeight;P.base=toBase(im,P.iw,P.ih);P.w0=P.base.width;P.ref=copyID(P.base);P.faces=[];dropMask(P);P.thumb=thumbOf(P.base);
+      setDims();bgC.key=null;syncUI();req();commit('geo');renderStrip();$('#genInfo').textContent=`✓ Done with ${r.used} in ${r.secs}s — ${r.faces?'your real face was kept':'no face found, whole result used'}; saved at ${P.iw}×${P.ih}. Undo brings the previous version back.`;toast('Done — tap Full screen to compare')}
+    catch(e){console.error(e);$('#genInfo').textContent='✗ Not applied — '+String(e&&e.message||e);toast('AI Studio: '+String(e&&e.message||e).slice(0,120))}
+    finally{busy(null);$('#genBtn').disabled=false}return}
   if(!($('#apiKey').value||'').trim()){$('#keyBox').open=true;$('#apiKey').focus();return toast('Add your Gemini API key first')}
   ls.set('roop.key',$('#apiKey').value.trim());
   try{busy('Preparing your photo…');cmpOff();flushNow();const src=await canvasBlob(cv,'image/jpeg',.95);busy('AI Studio is creating your photo… (20–60 s)');
