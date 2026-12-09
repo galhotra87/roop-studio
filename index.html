@@ -18,7 +18,8 @@ IDEA: a lit vanity mirror — the photo glows in the centre, tools docked below
 PICTURE: the user's photo itself, as large as the screen allows, pinch to zoom
 COLOUR and TYPE: graphite #111113, panels #1b1b1f, coral #ff4f7b with amber #ffb36b; Manrope
 LAYOUT: top bar, stage, photo strip, tool panel + tab dock (side column above 900px) */
-:root{color-scheme:dark;--bg:#111113;--p:#1b1b1f;--p2:#27272d;--ln:#34343b;--ink:#f4f2f5;--mu:#a09ca8;--ac:#ff4f7b;--ac2:#ffb36b;--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+:root{color-scheme:dark;--bg:#111113;--p:#1b1b1f;--p2:#27272d;--ln:#34343b;--ink:#f4f2f5;--mu:#a09ca8;--ac:#ff4f7b;--ac2:#ffb36b;--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
+@media (display-mode:standalone){:root{--st:max(env(safe-area-inset-top,0px),44px)}}
 *{box-sizing:border-box;min-width:0}
 html{touch-action:manipulation;-webkit-text-size-adjust:100%}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.45 Manrope,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
@@ -29,10 +30,15 @@ button:focus-visible,input:focus-visible,label:focus-visible{outline:2px solid v
 .app{position:fixed;inset:0;display:grid;grid-template-rows:calc(54px + var(--st)) minmax(0,1fr) auto auto calc(62px + var(--sb));grid-template-areas:"top" "stage" "strip" "panel" "tabs"}
 @media(min-width:900px){.app{grid-template-columns:minmax(0,1fr) 390px;grid-template-rows:calc(60px + var(--st)) minmax(0,1fr) calc(78px + var(--sb));grid-template-areas:"top top" "stage panel" "strip tabs"}}
 </style></head><body>
+<div class="fs" id="fs" hidden role="dialog" aria-label="Full screen view">
+  <div class="fsbar"><button class="x" id="fsX" aria-label="Close full screen">✕</button>
+    <div class="seg" id="fsSeg"><button data-m="after">After</button><button data-m="side">Before | After</button><button data-m="split">Slider</button></div></div>
+  <div class="fsv" id="fsv"></div>
+</div>
 <div class="app" id="app">
 
 <style>
-.top{grid-area:top;display:flex;align-items:center;gap:2px;padding:var(--st) 8px 0;border-bottom:1px solid var(--ln);background:var(--bg)}
+.top{grid-area:top;display:flex;align-items:center;gap:2px;padding:var(--st) calc(10px + var(--sr)) 0 calc(8px + var(--sl));border-bottom:1px solid var(--ln);background:var(--bg)}
 .logo{display:flex;align-items:center;gap:8px;font-weight:800;font-size:19px;letter-spacing:-.02em;margin-right:auto}
 .logo i{width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,var(--ac),var(--ac2));display:block}
 .ib{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;color:var(--ink)}
@@ -57,6 +63,17 @@ button:focus-visible,input:focus-visible,label:focus-visible{outline:2px solid v
 .has #cv{display:block}
 .cur{position:absolute;border:2px solid #fff;border-radius:50%;pointer-events:none;box-shadow:0 0 0 1px #0008,inset 0 0 0 1px #0008;display:none;transform:translate(-50%,-50%);z-index:2}
 .badge{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:#000a;padding:5px 12px;border-radius:14px;font-weight:700;font-size:13px;display:none;z-index:2}
+.fsb{position:absolute;left:10px;bottom:10px;z-index:2;height:36px;padding:0 12px;border-radius:18px;background:#000b;color:#fff;font-weight:800;font-size:13px;display:none;align-items:center;gap:6px}.has .fsb{display:flex}
+.fs{position:fixed;inset:0;z-index:60;background:#000;display:flex;flex-direction:column;padding:var(--st) var(--sr) var(--sb) var(--sl)}.fs[hidden]{display:none}
+.fsbar{display:flex;align-items:center;gap:6px;padding:8px 10px;flex:none}
+.fsbar .x{width:40px;height:40px;border-radius:20px;background:#ffffff1f;color:#fff;font-size:20px;font-weight:700}
+.seg{display:flex;background:#ffffff1a;border-radius:20px;padding:3px;margin-left:auto}.seg button{height:34px;padding:0 12px;border-radius:17px;color:#ddd;font-weight:700;font-size:13px}.seg button.on{background:#fff;color:#111}
+.fsv{flex:1;position:relative;display:flex;gap:2px;touch-action:none;overflow:hidden}.fsv.col{flex-direction:column}
+.fsp{flex:1;position:relative;overflow:hidden}.fsp canvas{position:absolute;left:50%;top:50%;transform-origin:50% 50%}
+.fsp .lb{position:absolute;top:8px;left:8px;z-index:2;background:#000a;color:#fff;font-size:12px;font-weight:800;padding:4px 10px;border-radius:12px;pointer-events:none}
+.fsp .lb.r{left:auto;right:8px}.split{position:absolute;top:0;bottom:0;width:2px;background:#fff;z-index:3;pointer-events:none;box-shadow:0 0 6px #000}
+.split i{position:absolute;top:50%;left:50%;width:34px;height:34px;margin:-17px;border-radius:50%;background:#fff;box-shadow:0 2px 8px #0008}
+.fsh{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);color:#fff9;font-size:12px;pointer-events:none;white-space:nowrap}
 .aitag{position:absolute;left:10px;top:10px;padding:5px 10px;border-radius:14px;background:#000b;font-size:12px;font-weight:700;color:#9fe8b0;display:none;z-index:2;pointer-events:none}.aitag.on{display:block}
 .zb{position:absolute;right:10px;bottom:10px;min-height:36px;padding:0 12px;border-radius:18px;background:#000b;font-weight:700;font-size:13px;display:none;z-index:2}
 .zb.on{display:block}
@@ -79,6 +96,7 @@ button:focus-visible,input:focus-visible,label:focus-visible{outline:2px solid v
   <div class="badge" id="badge">Original</div>
   <button class="zb" id="zb">100% · Fit</button>
   <div class="aitag" id="aiTag"></div>
+  <button class="fsb" id="fsOpen" aria-label="Full screen view and before/after"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>Full screen</button>
   <div class="drop"><div class="dz" id="dz">
     <h1>Make your photos flawless</h1>
     <p>Pick one photo or many. AI fixes light, noise, skin and background — and applies the same look to all of them.</p>
@@ -125,6 +143,7 @@ button:focus-visible,input:focus-visible,label:focus-visible{outline:2px solid v
 .row label{font-weight:700;font-size:14px;cursor:pointer}
 .row output{font-variant-numeric:tabular-nums;color:var(--mu);font-size:13px;min-width:34px;text-align:right}
 .row input{grid-column:1/-1}
+.sub{margin:16px 0 4px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--mu)}
 input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:30px;background:transparent;touch-action:pan-y}
 input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:var(--ln)}
 input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:var(--ln)}
@@ -169,6 +188,13 @@ details.key summary{font-weight:700;cursor:pointer;min-height:28px}
     <div class="chips" id="styles"></div>
     <div class="note" id="aiNote"></div>
     <div class="row" id="aiStrRow" style="display:none"><label for="aiStr">AI strength (Natural ↔ Strong)</label><output id="aiStrO">75</output><input type="range" min="0" max="100" id="aiStr"></div><p class="sm" id="aiInfo" style="display:none"></p>
+    <div id="fxBox" style="display:none"><h4 class="sub">Face retouch</h4>
+      <div class="row"><label for="fx_skin">Skin smoothing</label><output>90</output><input type="range" min="0" max="100" data-fx="skin"></div>
+      <div class="row"><label for="fx_under">Under-eye light</label><output>55</output><input type="range" min="0" max="100" data-fx="under"></div>
+      <div class="row"><label for="fx_eyes">Eyes</label><output>50</output><input type="range" min="0" max="100" data-fx="eyes"></div>
+      <div class="row"><label for="fx_lips">Lips (colour &amp; glow)</label><output>50</output><input type="range" min="0" max="100" data-fx="lips"></div>
+      <div class="row"><label for="fx_teeth">Teeth whitening</label><output>50</output><input type="range" min="0" max="100" data-fx="teeth"></div>
+      <div class="row"><label for="fx_light">Face light</label><output>50</output><input type="range" min="0" max="100" data-fx="light"></div></div>
     <h2>HD enhance</h2>
     <div class="row"><label for="k-dehaze">Dehaze (remove low-light haze)</label><output data-o="dehaze">0</output><input type="range" min="0" max="100" data-k="dehaze" id="k-dehaze"></div>
     <div class="row"><label for="k-hdr">HDR</label><output data-o="hdr">0</output><input type="range" min="0" max="100" data-k="hdr" id="k-hdr"></div>
@@ -181,7 +207,7 @@ details.key summary{font-weight:700;cursor:pointer;min-height:28px}
     <p class="sm">Save renders at full camera resolution or Pro 2× (up to 50 MP) with every edit re-applied to the original pixels, as a high-quality camera-style JPEG.</p>
     <button class="lnk" id="goUltra">Save in AI Ultra (up to 50 MP) →</button><br>
     <button class="lnk" id="resetAll">Reset all edits on this photo</button>
-    <p class="sm">App version 18</p>
+    <p class="sm">App version 20</p>
   </div>
   <div class="pane" data-pane="studio">
     <h2>Outfit</h2>
@@ -711,7 +737,7 @@ const ptrs=new Map();let gest=null,lastTap={t:0,x:0,y:0};
 const rel=(x,y)=>{const r=stage.getBoundingClientRect();return{x:x-r.left-r.width/2,y:y-r.top-r.height/2}};
 function zoomAt(m,z0,x0,y0,z){view.z=Math.max(1,Math.min(10,z));view.x=m.x-(m.x-x0)*view.z/z0;view.y=m.y-(m.y-y0)*view.z/z0;clampView();applyView()}
 function onCanvas(e){const r=cv.getBoundingClientRect();return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom}
-stage.addEventListener('pointerdown',e=>{if(!cur||e.target.closest('.zb,.busy'))return;e.preventDefault();try{stage.setPointerCapture(e.pointerId)}catch(_){}
+stage.addEventListener('pointerdown',e=>{if(!cur||e.target.closest('.zb,.busy,.fsb'))return;e.preventDefault();try{stage.setPointerCapture(e.pointerId)}catch(_){}
   if(e.isPrimary&&ptrs.size){ptrs.clear();gest=null}/* a new first finger means every earlier finger was lifted (iOS sometimes loses pointerup) */
   ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(ptrs.size===2){if(drawing)endStroke();const [a,b]=[...ptrs.values()];gest={t:'pinch',z0:view.z,x0:view.x,y0:view.y,d0:Math.hypot(a.x-b.x,a.y-b.y)||1,m0:rel((a.x+b.x)/2,(a.y+b.y)/2)};return}
@@ -848,6 +874,43 @@ function cmpOn(e){if(!cur)return;e.preventDefault();comparing=true;const im=cur.
 function cmpOff(){if(!comparing)return;comparing=false;if(GPU)req();else cx.putImageData(out,0,0);$('#badge').style.display='none'}
 cmp.addEventListener('pointerdown',cmpOn);['pointerup','pointerleave','pointercancel'].forEach(t=>cmp.addEventListener(t,cmpOff));
 cmp.addEventListener('keydown',e=>{if(e.key===' '||e.key==='Enter')cmpOn(e)});cmp.addEventListener('keyup',cmpOff);
+
+
+/* ---------- full screen view: whole photo, before/after side by side, slider ---------- */
+const FS={m:'side',z:1,x:0,y:0,sp:.5,A:null,B:null,ptr:new Map(),g:null,tap:0};
+function fsCanvases(){const a=document.createElement('canvas');a.width=cv.width;a.height=cv.height;a.getContext('2d').drawImage(cv,0,0);
+  const im=cur.ref.width===W&&cur.ref.height===H?cur.ref:cur.base,b=document.createElement('canvas');b.width=im.width;b.height=im.height;b.getContext('2d').putImageData(im,0,0);FS.A=a;FS.B=b}
+function fsBuild(){const v=$('#fsv');v.innerHTML='';const r=v.getBoundingClientRect(),pa=W/H,side=FS.m==='side',col=side&&pa>r.width/r.height*2*.85;v.classList.toggle('col',col);
+  const mk=(cvs,label,right)=>{const p=document.createElement('div');p.className='fsp';const c=document.createElement('canvas');c.width=cvs.width;c.height=cvs.height;c.getContext('2d').drawImage(cvs,0,0);p.appendChild(c);
+    if(label){const l=document.createElement('span');l.className='lb'+(right?' r':'');l.textContent=label;p.appendChild(l)}v.appendChild(p);return p};
+  if(FS.m==='after')mk(FS.A,'After');
+  else if(side){mk(FS.B,'Before');mk(FS.A,'After')}
+  else{const p=mk(FS.A,'After',true),b=document.createElement('canvas');b.width=FS.B.width;b.height=FS.B.height;b.getContext('2d').drawImage(FS.B,0,0);b.className='bf';p.appendChild(b);
+    const l=document.createElement('span');l.className='lb';l.textContent='Before';p.appendChild(l);const sl=document.createElement('div');sl.className='split';sl.innerHTML='<i></i>';p.appendChild(sl)}
+  const h=document.createElement('div');h.className='fsh';h.textContent=FS.m==='split'?'Drag the white line · pinch to zoom · double-tap to reset':'Pinch to zoom both · drag to move · double-tap to reset';v.appendChild(h);
+  $$('#fsSeg button').forEach(b=>b.classList.toggle('on',b.dataset.m===FS.m));fsApply()}
+function fsApply(){$$('#fsv .fsp').forEach(p=>{const r=p.getBoundingClientRect(),cs=[...p.querySelectorAll('canvas')];if(!cs.length)return;const c=cs[0],f=Math.min(r.width/c.width,r.height/c.height);
+    const mx=Math.max(0,(c.width*f*FS.z-r.width)/2),my=Math.max(0,(c.height*f*FS.z-r.height)/2);FS.x=Math.max(-mx,Math.min(mx,FS.x));FS.y=Math.max(-my,Math.min(my,FS.y));
+    cs.forEach(k=>{k.style.width=c.width*f+'px';k.style.height=c.height*f+'px';k.style.transform=`translate(-50%,-50%) translate(${FS.x}px,${FS.y}px) scale(${FS.z})`});
+    const sl=p.querySelector('.split');if(sl){const left=r.width*FS.sp;sl.style.left=left+'px';const bf=p.querySelector('canvas.bf');bf.style.clipPath=`inset(0 0 0 0)`;
+      /* clip the Before layer to the part of the screen left of the line */const br=bf.getBoundingClientRect(),cut=Math.max(0,Math.min(br.width,r.left+left-br.left))/br.width*100;bf.style.clipPath=`inset(0 ${100-cut}% 0 0)`}})}
+function fsOpen(){if(!cur)return;fsCanvases();FS.z=1;FS.x=FS.y=0;FS.sp=.5;$('#fs').hidden=false;requestAnimationFrame(fsBuild)}
+$('#fsOpen').onclick=fsOpen;$('#fsX').onclick=()=>{$('#fs').hidden=true;$('#fsv').innerHTML='';FS.A=FS.B=null};
+$('#fsSeg').onclick=e=>{const b=e.target.closest('[data-m]');if(!b)return;FS.m=b.dataset.m;FS.z=1;FS.x=FS.y=0;fsBuild()};
+addEventListener('resize',()=>{if(!$('#fs').hidden)fsBuild()});
+{const v=$('#fsv'),pt=e=>({x:e.clientX,y:e.clientY});
+  v.addEventListener('pointerdown',e=>{e.preventDefault();try{v.setPointerCapture(e.pointerId)}catch(_){}if(e.isPrimary)FS.ptr.clear();FS.ptr.set(e.pointerId,pt(e));
+    if(FS.ptr.size===2){const [a,b]=[...FS.ptr.values()];FS.g={t:'pinch',d0:Math.hypot(a.x-b.x,a.y-b.y),z0:FS.z,x0:FS.x,y0:FS.y,m0:{x:(a.x+b.x)/2,y:(a.y+b.y)/2}};return}
+    const now=performance.now();if(now-FS.tap<350){FS.tap=0;FS.z=FS.z>1.05?1:2.5;FS.x=FS.y=0;fsApply();FS.g=null;return}FS.tap=now;
+    const sl=v.querySelector('.split');if(sl){const r=sl.getBoundingClientRect();if(Math.abs(e.clientX-(r.left+1))<36){FS.g={t:'split'};return}}
+    FS.g={t:'pan',sx:e.clientX,sy:e.clientY,x0:FS.x,y0:FS.y}});
+  v.addEventListener('pointermove',e=>{if(!FS.ptr.has(e.pointerId)||!FS.g)return;FS.ptr.set(e.pointerId,pt(e));const g=FS.g;
+    if(g.t==='pinch'&&FS.ptr.size>=2){const [a,b]=[...FS.ptr.values()],d=Math.hypot(a.x-b.x,a.y-b.y),m={x:(a.x+b.x)/2,y:(a.y+b.y)/2};FS.z=Math.max(1,Math.min(8,g.z0*d/Math.max(1,g.d0)));FS.x=g.x0*FS.z/g.z0+(m.x-g.m0.x);FS.y=g.y0*FS.z/g.z0+(m.y-g.m0.y)}
+    else if(g.t==='pan'){if(Math.hypot(e.clientX-g.sx,e.clientY-g.sy)>10)FS.tap=0;FS.x=g.x0+e.clientX-g.sx;FS.y=g.y0+e.clientY-g.sy}
+    else if(g.t==='split'){const r=v.querySelector('.fsp').getBoundingClientRect();FS.sp=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))}
+    fsApply()});
+  const up=e=>{FS.ptr.delete(e.pointerId);if(FS.ptr.size===1&&FS.g&&FS.g.t==='pinch'){const [a]=[...FS.ptr.values()];FS.g={t:'pan',sx:a.x,sy:a.y,x0:FS.x,y0:FS.y}}else if(!FS.ptr.size)FS.g=null};
+  ['pointerup','pointercancel','lostpointercapture'].forEach(t=>v.addEventListener(t,up))}
 
 /* ---------- crop / rotate ---------- */
 function tf(d,kind,a,b){const c=idCanvas(d),w=d.width,h=d.height,o=document.createElement('canvas'),g=o.getContext('2d',{willReadFrequently:true});
@@ -1041,17 +1104,17 @@ function boxBlur(src,w,h,r){if(r<1)return src.slice();const tmp=new Float32Array
   return out}
 const blur3=(a,w,h,r)=>{const r1=Math.max(1,Math.round(r*.58));return boxBlur(boxBlur(boxBlur(a,w,h,r1),w,h,r1),w,h,r1)};
 const ell=(x,y,cx,cy,rx,ry,f=.45)=>{const dx=(x-cx)/rx,dy=(y-cy)/ry,e=Math.sqrt(dx*dx+dy*dy);return e<=1-f?1:e>=1?0:(1-e)/f};
+const FXD={skin:90,under:55,eyes:50,lips:65,teeth:50,light:50};
+/* step 1 (slow part, once per photo): find faces + GPEN correction layers, cached so the face sliders re-apply in a moment */
 async function proFace(P,pre){const t0=performance.now();busy(pre+'Loading the face AI (first time downloads ~90 MB, then it is instant)…');await frSessions();
   const src=(P.ai&&P.file===P.ai.out)?P.ai.src:(P.ops.length?(GPU?await exportGPU(P,1,t=>busy(pre+t)):await exportFull(P,1,t=>busy(pre+t))).blob:P.file);
   const im=await decodeImg(src),iw=im.naturalWidth,ih=im.naturalHeight,k=Math.min(1,Math.sqrt(16e6/(iw*ih))),W2=Math.round(iw*k),H2=Math.round(ih*k);
   const c=document.createElement('canvas');c.width=W2;c.height=H2;const g=c.getContext('2d',{willReadFrequently:true});g.imageSmoothingQuality='high';g.drawImage(im,0,0,W2,H2);
   busy(pre+'Finding faces…');await tick();const faces=(await detectFaces(c)).filter(f=>f.b[2]-f.b[0]>=24);
-  const fc=document.createElement('canvas');fc.width=fc.height=256;const fg=fc.getContext('2d',{willReadFrequently:true}),N=256*256,T=new Float32Array(3*N);
-  for(const [n,f] of faces.entries()){busy(`${pre}Retouching face ${n+1} of ${faces.length}…`);await tick();
-    const [le,re,no,ml,mr]=f.lm,ed=Math.hypot(re[0]-le[0],re[1]-le[1]);if(ed<8)continue;
+  const fc=document.createElement('canvas');fc.width=fc.height=256;const fg=fc.getContext('2d',{willReadFrequently:true}),N=256*256,T=new Float32Array(3*N),list=[];
+  for(const [n,f] of faces.entries()){busy(`${pre}Face AI ${n+1} of ${faces.length}…`);await tick();
+    const [le,re]=f.lm,ed=Math.hypot(re[0]-le[0],re[1]-le[1]);if(ed<8)continue;
     const fw=f.b[2]-f.b[0],fh=f.b[3]-f.b[1],rx0=Math.max(0,Math.floor(f.b[0]-fw*.25)),ry0=Math.max(0,Math.floor(f.b[1]-fh*.25)),rx1=Math.min(W2,Math.ceil(f.b[2]+fw*.25)),ry1=Math.min(H2,Math.ceil(f.b[3]+fh*.2)),w=rx1-rx0,h=ry1-ry0;
-    const R=g.getImageData(rx0,ry0,w,h),D=R.data,M=w*h;
-    /* --- GPEN: correction layer at 256, pasted as a signed delta --- */
     const A=simT(f.lm,ARC.map(p=>[p[0]*256,p[1]*256]));fg.setTransform(1,0,0,1,0,0);fg.clearRect(0,0,256,256);fg.setTransform(...A);fg.imageSmoothingQuality='high';fg.drawImage(c,0,0);fg.setTransform(1,0,0,1,0,0);
     const d=fg.getImageData(0,0,256,256);for(let i=0;i<N;i++){T[i]=d.data[i*4]/127.5-1;T[N+i]=d.data[i*4+1]/127.5-1;T[2*N+i]=d.data[i*4+2]/127.5-1}
     const y=(await FR.run({input:new ORT.Tensor('float32',T,[1,3,256,256])})).output.data;
@@ -1059,48 +1122,57 @@ async function proFace(P,pre){const t0=performance.now();busy(pre+'Loading the f
     for(let i=0;i<N;i++)d.data[i*4+3]=255*FMASK[i];fg.putImageData(d,0,0);
     const dc=document.createElement('canvas');dc.width=w;dc.height=h;const dg=dc.getContext('2d',{willReadFrequently:true});dg.fillStyle='rgb(128,128,128)';dg.fillRect(0,0,w,h);
     const det=A[0]*A[3]-A[1]*A[2],I=[A[3]/det,-A[1]/det,-A[2]/det,A[0]/det,(A[2]*A[5]-A[3]*A[4])/det,(A[1]*A[4]-A[0]*A[5])/det];
-    dg.setTransform(1,0,0,1,-rx0,-ry0);dg.transform(...I);dg.imageSmoothingQuality='high';dg.drawImage(fc,0,0);dg.setTransform(1,0,0,1,0,0);const DL=dg.getImageData(0,0,w,h).data;
-    const gk=fw>220?.45:.6;/* small faces need more AI rebuild, big faces keep more of their real detail */
-    const Y=new Float32Array(M),Cb=new Float32Array(M),Cr=new Float32Array(M);
-    const dY=new Float32Array(M);/* GPEN correction: luminance only (no colour cast) and high-passed (no shading/tone shift) */
-    for(let i=0;i<M;i++){const q=i*4,r=D[q],gg=D[q+1],b=D[q+2];dY[i]=((DL[q]-128)*.299+(DL[q+1]-128)*.587+(DL[q+2]-128)*.114)*2*gk;
+    dg.setTransform(1,0,0,1,-rx0,-ry0);dg.transform(...I);dg.imageSmoothingQuality='high';dg.drawImage(fc,0,0);dg.setTransform(1,0,0,1,0,0);
+    list.push({f,ed,fw,fh,rx0,ry0,w,h,DL:dg.getImageData(0,0,w,h).data})}
+  P.pf={src,W2,H2,iw,ih,faces:list,n:faces.length,ms:performance.now()-t0,ep:FEP};P.fx=P.fx||{...FXD};
+  await pfApply(P,pre,im,c)}
+/* step 2 (fast): the retoucher's work inside each face, driven by the Face retouch sliders */
+async function pfApply(P,pre,im,c){const t0=performance.now(),Z=P.pf,X=P.fx||FXD;busy((pre||'')+'Retouching…');await tick();
+  if(!c){im=im||await decodeImg(Z.src);c=document.createElement('canvas');c.width=Z.W2;c.height=Z.H2;const g0=c.getContext('2d',{willReadFrequently:true});g0.imageSmoothingQuality='high';g0.drawImage(im,0,0,Z.W2,Z.H2)}
+  const g=c.getContext('2d',{willReadFrequently:true});
+  for(const F of Z.faces){const {f,ed,fw,fh,rx0,ry0,w,h,DL}=F,R=g.getImageData(rx0,ry0,w,h),D=R.data,M=w*h;
+    const gk=fw>220?.45:.6,Y=new Float32Array(M),Cb=new Float32Array(M),Cr=new Float32Array(M),dY=new Float32Array(M);
+    for(let i=0;i<M;i++){const q=i*4,r=D[q],gg=D[q+1],b=D[q+2];dY[i]=((DL[q]-128)*.299+(DL[q+1]-128)*.587+(DL[q+2]-128)*.114)*2*gk*(X.skin/90);
       Y[i]=.299*r+.587*gg+.114*b;Cb[i]=128-.168736*r-.331264*gg+.5*b;Cr[i]=128+.5*r-.418688*gg-.081312*b}
     {const lo=blur3(dY,w,h,Math.max(2,Math.round(ed*.22)));for(let i=0;i<M;i++)Y[i]+=dY[i]-lo[i]}
-    /* --- masks from landmarks (region coordinates) --- */
     const L=f.lm.map(p=>[p[0]-rx0,p[1]-ry0]),fcx=(f.b[0]+f.b[2])/2-rx0,fcy=(f.b[1]+f.b[3])/2-ry0+fh*.04,mcx=(L[3][0]+L[4][0])/2,mcy=(L[3][1]+L[4][1])/2,mw=Math.hypot(L[4][0]-L[3][0],L[4][1]-L[3][1]);
-    const fm=new Float32Array(M),sk=new Float32Array(M),eye=new Float32Array(M),ue=new Float32Array(M),mo=new Float32Array(M);let sY=0,sB=0,sR=0,sW=0;
-    for(let yy=0;yy<h;yy++)for(let xx=0;xx<w;xx++){const i=yy*w+xx;const F=ell(xx,yy,fcx,fcy,fw*.5,fh*.6,.35);if(!F)continue;fm[i]=F;
+    const fm=new Float32Array(M),sk=new Float32Array(M),eye=new Float32Array(M),ue=new Float32Array(M),mo=new Float32Array(M),lp=new Float32Array(M);let sY=0,sR=0,sW=0;
+    for(let yy=0;yy<h;yy++)for(let xx=0;xx<w;xx++){const i=yy*w+xx;const Fm=ell(xx,yy,fcx,fcy,fw*.5,fh*.6,.35);if(!Fm)continue;fm[i]=Fm;
       let e=0,u=0,br=0;for(const E of [L[0],L[1]]){e=Math.max(e,ell(xx,yy,E[0],E[1],ed*.3,ed*.17,.5));u=Math.max(u,ell(xx,yy,E[0],E[1]+ed*.27,ed*.34,ed*.15,.6));br=Math.max(br,ell(xx,yy,E[0],E[1]-ed*.33,ed*.42,ed*.13,.5))}
-      const m=ell(xx,yy,mcx,mcy,mw*.62,ed*.24,.5),q=i*4,sl=.35+.65*skin(D[q],D[q+1],D[q+2]);
-      eye[i]=e;ue[i]=u*(1-e);mo[i]=m;sk[i]=F*sl*(1-e)*(1-br*.9)*(1-m);if(sk[i]>.5){sY+=Y[i];sB+=Cb[i];sR+=Cr[i];sW++}}
-    const mY=sW?sY/sW:120;let mB=sW?sB/sW:110,mR=sW?sR/sW:150;
-    /* --- frequency separation: pores (keep) / wrinkles+blotches (reduce) / tone (even) --- */
+      const m=ell(xx,yy,mcx,mcy+ed*.03,mw*.72,ed*.3,.45),q=i*4,sl=.35+.65*skin(D[q],D[q+1],D[q+2]);
+      eye[i]=e;ue[i]=u*(1-e);mo[i]=m;sk[i]=Fm*sl*(1-e)*(1-br*.9)*(1-m);if(sk[i]>.5){sY+=Y[i];sR+=Cr[i];sW++}}
+    const mY=sW?sY/sW:120,mR=sW?sR/sW:150;
+    {const C1=blur3(Cr,w,h,Math.max(1,Math.round(ed*.03)));for(let i=0;i<M;i++)if(mo[i]>0)lp[i]=mo[i]*Math.max(0,Math.min(1,(C1[i]-mR-4)/10));
+     const lb=blur3(lp,w,h,Math.max(1,Math.round(ed*.035)));for(let i=0;i<M;i++)lp[i]=Math.min(lp[i],lb[i])*1.25>1?1:Math.min(lp[i],lb[i])*1.25}/* lips = clearly redder than the skin around them; smoothed so stubble/skin dots are not coloured */
     const r1=Math.max(1,Math.round(ed*.014)),r2=Math.max(3,Math.round(ed*.11)),B1=blur3(Y,w,h,r1),B2=blur3(Y,w,h,r2),Cb1=blur3(Cb,w,h,r1),Cr1=blur3(Cr,w,h,r1),Cb2=blur3(Cb,w,h,r2),Cr2=blur3(Cr,w,h,r2);
-    {let a=0,bb=0,ww=0;for(let i=0;i<M;i++){const t=sk[i];if(t){a+=Cb2[i]*t;bb+=Cr2[i]*t;ww+=t}}if(ww){mB=a/ww;mR=bb/ww}}/* tone target = weighted mean of the same pixels, so evening never shifts the overall colour */
-    const lift=Math.max(0,Math.min(.22,(118-mY)/300));/* gentle face light when the face is dark */
+    const lift=Math.max(0,Math.min(.22,(118-mY)/300))*X.light/50,ks=X.skin/100,ku=X.under/100,ke=X.eyes/50,kt=X.teeth/50,kl=X.lips/50;
     for(let i=0;i<M;i++){if(!fm[i])continue;const s=sk[i];
-      const md=B1[i]-B2[i],ek=1/(1+(md*md)/324),red=.9*s*ek;/* wrinkles/blotches are faint; real shape shadows are strong and are kept */
-      let yv=B2[i]+md*(1-red)+(Y[i]-B1[i])*(1-.15*s);
+      const md=B1[i]-B2[i],ek=1/(1+(md*md)/324),red=ks*s*ek;
+      let yv=B2[i]+md*(1-red)+(Y[i]-B1[i])*(1-.15*s*ks);
       let cb=Cb2[i]+(Cb1[i]-Cb2[i])*(1-red)+(Cb[i]-Cb1[i]),cr=Cr2[i]+(Cr1[i]-Cr2[i])*(1-red)+(Cr[i]-Cr1[i]);
-      if(ue[i]>0&&B2[i]<mY)yv+=(mY-B2[i])*.55*ue[i];
-      if(eye[i]>0){yv+=(Y[i]-B1[i])*.45*eye[i];yv+=eye[i]*3}
-      if(mo[i]>.3&&Y[i]>mY*1.15&&Cr[i]<mR-6){const t=mo[i]*Math.min(1,(Y[i]-mY*1.15)/25)*Math.min(1,(mR-6-Cr[i])/10);cb+=(128-cb)*.45*t;yv+=3*t}
+      if(ue[i]>0&&B2[i]<mY)yv+=(mY-B2[i])*ku*ue[i];
+      if(eye[i]>0){yv+=(Y[i]-B1[i])*.45*ke*eye[i];yv+=eye[i]*3*ke}
+      if(mo[i]>.3&&Y[i]>mY*1.15&&Cr[i]<mR-6){const t=mo[i]*Math.min(1,(Y[i]-mY*1.15)/25)*Math.min(1,(mR-6-Cr[i])/10)*kt;cb+=(128-cb)*Math.min(.9,.45*t);yv+=3*t}
       yv+=lift*yv*(1-yv/255)*fm[i];
-      {const kc=Math.max(.75,Math.min(1.3,Math.sqrt(Math.max(1,yv)/Math.max(1,Y[i]))));cb=128+(cb-128)*kc;cr=128+(cr-128)*kc}/* keep saturation natural when light changes */
+      {const kc=Math.max(.75,Math.min(1.3,Math.sqrt(Math.max(1,yv)/Math.max(1,Y[i]))));cb=128+(cb-128)*kc;cr=128+(cr-128)*kc}
+      if(lp[i]>0){const t=lp[i]*kl;/* lips: richer colour, crisp texture and a soft gloss on the highlights */
+        cr=128+(cr-128)*(1+.3*t);cb=128+(cb-128)*(1+.1*t);yv+=(Y[i]-B1[i])*.5*t+Math.min(10,Math.max(0,B1[i]-B2[i])*.55)*t-2*t}
       const q=i*4,a=fm[i];const r=yv+1.402*(cr-128),gg=yv-.344136*(cb-128)-.714136*(cr-128),b=yv+1.772*(cb-128);
       D[q]=D[q]*(1-a)+r*a;D[q+1]=D[q+1]*(1-a)+gg*a;D[q+2]=D[q+2]*(1-a)+b*a}
     g.putImageData(R,rx0,ry0)}
-  busy(pre+'Saving at full resolution…');const res=await canvasBlob(c,'image/jpeg',.96);
-  P.ai={src,raw:res,str:P.ai&&P.ai.str!=null&&P.ai.noMatch?P.ai.str:100,noMatch:true,info:{model:`On-phone Pro Face: YOLOv8-face + GPEN face AI (${FEP==='webgpu'?'phone GPU':'phone CPU'}) + pro skin/eyes/teeth retouch`,faces:faces.length,sent:`${W2}×${H2}`,got:`${W2}×${H2}`,orig:`${iw}×${ih}`,secs:Math.round((performance.now()-t0)/1000)}};
-  await aiBlend(P,pre,im,null)}
+  busy((pre||'')+'Saving at full resolution…');const res=await canvasBlob(c,'image/jpeg',.96);
+  P.ai={src:Z.src,raw:res,str:P.ai&&P.ai.str!=null&&P.ai.noMatch?P.ai.str:100,noMatch:true,info:{model:`On-phone Pro Face: YOLOv8-face + GPEN face AI (${Z.ep==='webgpu'?'phone GPU':'phone CPU'}) + pro skin/eyes/lips/teeth retouch`,faces:Z.n,sent:`${Z.W2}×${Z.H2}`,got:`${Z.W2}×${Z.H2}`,orig:`${Z.iw}×${Z.ih}`,secs:Math.round((Z.ms+performance.now()-t0)/1000)}};
+  await aiBlend(P,pre,im||null,null)}
 /* finishing values applied on top of the AI result — shown on the sliders so they can be changed */
 function aiFinish(keepBgS){const people=stats().skin>.02;localAuto();
   Object.assign(S,keepBgS,{exposure:Math.max(-8,Math.min(8,S.exposure)),contrast:Math.round(S.contrast*.7),highlights:S.highlights,shadows:S.shadows,warmth:0,tint:0,saturation:0,vibrance:6,
     sharpen:18,clarity:8,hdr:10,denoise:0,dehaze:Math.min(12,S.dehaze),smooth:people?12:0,glow:0,depth:0,grain:2,vignette:0});cur.faces=[]}
 function aiInfoText(P){const i=P.ai&&P.ai.info;if(!i)return'';return i.faces!=null?`Model used: ${i.model}. ${i.faces} face(s) retouched in ${i.secs}s. Full resolution kept: ${P.iw}×${P.ih} (original ${i.orig}).`:`Model used: ${i.model}. Sent ${i.sent} → AI returned ${i.got} in ${i.secs}s. Your original was ${i.orig}; saved size is now ${P.iw}×${P.ih}.`}
-function aiUI(){const on=!!(cur&&cur.ai&&cur.file===cur.ai.out);$('#aiStrRow').style.display=$('#aiInfo').style.display=on?'':'none';const tg=$('#aiTag');tg.classList.toggle('on',on);if(on)tg.textContent=`✓ AI: ${cur.ai.noMatch?'Pro Face':'CodeFormer'} · ${cur.iw}×${cur.ih}`;
+function aiUI(){const on=!!(cur&&cur.ai&&cur.file===cur.ai.out);$('#aiStrRow').style.display=$('#aiInfo').style.display=on?'':'none';const fxOn=on&&!!cur.pf&&cur.ai.noMatch;$('#fxBox').style.display=fxOn?'':'none';if(fxOn)$$('[data-fx]').forEach(r=>{r.id='fx_'+r.dataset.fx;r.value=cur.fx[r.dataset.fx];r.previousElementSibling.textContent=r.value});const tg=$('#aiTag');tg.classList.toggle('on',on);if(on)tg.textContent=`✓ AI: ${cur.ai.noMatch?'Pro Face':'CodeFormer'} · ${cur.iw}×${cur.ih}`;
   if(on){$('#aiStr').value=cur.ai.str;$('#aiStrO').textContent=cur.ai.str;$('#aiInfo').textContent=aiInfoText(cur)}}
 window.__dbg=()=>({engine,cur,S,view,W,H});
+$$('[data-fx]').forEach(r=>{r.oninput=()=>{r.previousElementSibling.textContent=r.value};r.onchange=async()=>{if(!cur||!cur.pf)return;const P=cur;P.fx={...P.fx,[r.dataset.fx]:+r.value};const keep={...S};
+  try{await pfApply(P,'')}catch(e){console.error(e);toast('Could not re-apply: '+e.message)}S=P.S=keep;setDims();bgC.key=null;syncUI();req();commit('geo',{noSync:true});busy(null);renderStrip()}});
 $('#aiStr').oninput=e=>{$('#aiStrO').textContent=e.target.value};
 $('#aiStr').onchange=async e=>{if(!cur||!cur.ai)return;const v=+e.target.value,list=sync&&photos.length>1?photos.filter(p=>p.ai&&p.file===p.ai.out):[cur],start=photos.indexOf(cur);
   for(const P of list){P.ai.str=v;select(photos.indexOf(P));const keep={...S};await aiBlend(P,'');S=P.S=keep;setDims();bgC.key=null;syncUI();req();commit('geo',{noSync:true})}
