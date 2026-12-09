@@ -208,7 +208,7 @@ details.key summary{font-weight:700;cursor:pointer;min-height:28px}
     <p class="sm">Save renders at full camera resolution or Pro 2× (up to 50 MP) with every edit re-applied to the original pixels, as a high-quality camera-style JPEG.</p>
     <button class="lnk" id="goUltra">Save in AI Ultra (up to 50 MP) →</button><br>
     <button class="lnk" id="resetAll">Reset all edits on this photo</button>
-    <p class="sm">App version 28</p>
+    <p class="sm">App version 29</p>
   </div>
   <div class="pane" data-pane="studio">
     <h2>Outfit</h2>
@@ -605,14 +605,16 @@ function ensureMask(P){if(P.maskP)return P.maskP;P.maskState='busy';
     if(P===cur)busy('Separating the person from the background…');
     if(!bgLib)bgLib=await import('./vendor/bgremove.js');
     const w=P.base.width,h=P.base.height,blob=await idBlob(P.base,'image/jpeg',.95);
-    const m=await bgLib.segmentForeground(blob,{publicPath:new URL('bg/',location.href).href,model:'medium',output:{format:'image/x-alpha8'},
+    const run=model=>bgLib.segmentForeground(blob,{publicPath:new URL('bg/',location.href).href,model,output:{format:'image/x-alpha8'},
       progress:(k,a,t)=>{if(P===cur&&/fetch/.test(k)&&t)busy(`Downloading background AI… ${Math.min(100,Math.round(a/t*100))}%`)}});
+    /* the larger model cuts hair best; if the phone cannot run it (memory), fall back to the small one — the edge refinement still helps */
+    let m;const pref=ls.get('roop.segm')||'medium';try{m=await run(pref)}catch(e){console.warn('seg '+pref,e);if(pref==='small')throw e;if(P===cur)busy('Using the lighter cut-out model…');m=await run('small');ls.set('roop.segm','small')}
     const a=new Uint8ClampedArray(await m.arrayBuffer());if(a.length!==w*h)throw new Error('mask size');
     guidedRefine(a,P.base,w,h);
     let x0=w,y0=h,x1=0,y1=0;for(let y=0;y<h;y+=2)for(let x=0;x<w;x+=2)if(a[y*w+x]>128){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
     if(x1<=x0){x0=0;y0=0;x1=w-1;y1=h-1}
     P.mask=a;P.mbox={x0,y0,x1,y1};P.pm=null;P.maskState='ok'})
-  .catch(e=>{console.error(e);P.maskState='err';P.maskP=null;toast('Background AI could not run — check your internet and try again')})
+  .catch(e=>{console.error(e);P.maskState='err';P.maskP=null;toast('Cut-out failed: '+String(e&&e.message||e).slice(0,90)+' — tap the backdrop again to retry')})
   .finally(()=>{if(P===cur){busy(null);compFull=true;req()}});
   return P.maskP}
 function dropMask(P){P.mask=null;P.maskP=null;P.maskState='none';P.pm=null}
