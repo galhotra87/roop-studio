@@ -143,6 +143,7 @@ button:focus-visible,input:focus-visible,label:focus-visible{outline:2px solid v
 .row label{font-weight:700;font-size:14px;cursor:pointer}
 .row output{font-variant-numeric:tabular-nums;color:var(--mu);font-size:13px;min-width:34px;text-align:right}
 .row input{grid-column:1/-1}
+.frow{display:flex;gap:8px;margin:4px 0 6px}.frow .fld{flex:1;min-width:0}
 .sub{margin:16px 0 4px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--mu)}
 input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:30px;background:transparent;touch-action:pan-y}
 input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:var(--ln)}
@@ -207,7 +208,7 @@ details.key summary{font-weight:700;cursor:pointer;min-height:28px}
     <p class="sm">Save renders at full camera resolution or Pro 2× (up to 50 MP) with every edit re-applied to the original pixels, as a high-quality camera-style JPEG.</p>
     <button class="lnk" id="goUltra">Save in AI Ultra (up to 50 MP) →</button><br>
     <button class="lnk" id="resetAll">Reset all edits on this photo</button>
-    <p class="sm">App version 26</p>
+    <p class="sm">App version 27</p>
   </div>
   <div class="pane" data-pane="studio">
     <h2>Outfit</h2>
@@ -242,6 +243,8 @@ details.key summary{font-weight:700;cursor:pointer;min-height:28px}
   </div>
   <div class="pane" data-pane="bg">
     <div class="chips sc" id="bgCats"></div>
+    <div id="findBox" style="display:none"><div class="frow"><input class="fld" id="findQ" type="search" enterkeyhint="search" placeholder="Type any place — Taj Mahal, Eiffel Tower, Goa beach…"><button class="chip on" id="findGo">Search</button></div>
+      <p class="sm" id="findNote">Real photos from Wikimedia Commons — free and unlimited, nothing is generated. Tap one to put yourself there.</p></div>
     <div class="bgg" id="bgGrid"></div>
     <div id="bgOpts">
       <div class="chips"><button class="chip on" id="fitBtn">AI auto-fit</button><button class="chip on" id="shadowBtn">Ground shadow</button></div>
@@ -313,7 +316,7 @@ const FIL=[
  {id:'noir',n:'Noir',p:{mono:1,con:35,exp:-6,vig:30}},{id:'sepia',n:'Sepia',p:{sepia:1,fade:10}}];
 const STY=[['natural','Natural'],['glam','Glam'],['bright','Bright & airy'],['moody','Moody']];
 const TOOLS=[['smooth','Smooth','Brush over skin — pores and blemishes soften while edges stay sharp.'],['whiten','Whiten','Brighten teeth and the whites of the eyes.'],['heal','Heal','Tap a pimple or spot to remove it.'],['reshape','Reshape','Drag to reshape — jawline, smile, hair.'],['detail','Detail','Sharpen eyes, hair and jewellery.'],['restore','Restore','Paint back the original where an edit went too far.']];
-const BGCAT=[['trend','Trending'],['studio','Studio'],['loc','Travel'],['india','India'],['kids','Kids Studio'],['fest','Festive'],['aes','Aesthetic'],['mine','My own']];
+const BGCAT=[['find','🔎 Any place'],['trend','Trending'],['studio','Studio'],['loc','Travel'],['india','India'],['kids','Kids Studio'],['fest','Festive'],['aes','Aesthetic'],['mine','My own']];
 const U=(u,n,c)=>({id:'u'+u,n,c,u});
 const BGS=[
  {id:'none',n:'Original',c:'trend studio loc india kids fest aes mine',k:'none'},
@@ -796,7 +799,11 @@ let tT=0;function thumbsSoon(){clearTimeout(tT);tT=setTimeout(thumbs,400)}
 $('#fl').onclick=e=>{const b=e.target.closest('.ft');if(!b||!cur)return;S.filter=b.dataset.f;syncUI();req();commit()};
 
 /* ---------- background tab ---------- */
-function bgTiles(){const list=BGS.filter(b=>b.c.split(' ').includes(bgCat));
+let findRes=[],findQ0='';
+function bgTiles(){$('#findBox').style.display=bgCat==='find'?'':'none';
+  if(bgCat==='find'){$('#bgGrid').innerHTML=findRes.map((r,i)=>`<button class="bt" data-fi="${i}"><span class="im"><img loading="lazy" alt="" crossorigin="anonymous" src="${esc(r.th)}"></span>${esc(r.n)}</button>`).join('');
+    $$('#bgGrid img').forEach(im=>{im.onerror=()=>im.closest('.bt').classList.add('off')});return}
+  const list=BGS.filter(b=>b.c.split(' ').includes(bgCat));
   $('#bgGrid').innerHTML=(bgCat==='mine'?`<button class="bt" id="bgUp"><span class="im">+</span>Upload background</button>`:'')+
    list.map(b=>`<button class="bt${b.id===S.bg?' on':''}" data-b="${b.id}"><span class="im">${b.u?`<img loading="lazy" alt="" crossorigin="anonymous" src="${uUrl(b.u,220)}">`:b.k==='none'?'<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M6 6l12 12"/></svg>':'<canvas width="110" height="110"></canvas>'}</span>${esc(b.n)}</button>`).join('');
   $$('#bgGrid .bt').forEach(el=>{const b=BGS.find(x=>x.id===el.dataset.b);if(!b)return;const im=el.querySelector('img');if(im)im.onerror=()=>el.classList.add('off');
@@ -804,6 +811,21 @@ function bgTiles(){const list=BGS.filter(b=>b.c.split(' ').includes(bgCat));
       else if(b.k==='blur'){if(cur){const s=Math.min(W,H);g.filter='blur(5px)';g.drawImage(idCanvas(cur.base),(W-s)/2,(H-s)/2,s,s,-10,-10,130,130)}else{g.fillStyle='#555';g.fillRect(0,0,110,110)}}
       else{drawProc(b,g,110,110)}}})}
 $('#bgCats').onclick=e=>{const b=e.target.closest('[data-c]');if(!b)return;bgCat=b.dataset.c;$$('#bgCats .chip').forEach(x=>x.classList.toggle('on',x===b));bgTiles()};
+/* real photos of any place from Wikimedia Commons (free API, no key, CORS-enabled) */
+async function findPlaces(q){q=q.trim();if(!q)return;findQ0=q;$('#findNote').textContent='Searching real photos…';
+  const term=`${q} filetype:bitmap filew:>1500 -map -drawing -painting -plan -logo -diagram`;
+  const u='https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=40&gsrsearch='+encodeURIComponent(term)+'&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=500';
+  try{const j=await (await fetch(u)).json(),pages=Object.values(j.query&&j.query.pages||{}).sort((a,b)=>(a.index||0)-(b.index||0));
+    findRes=pages.map(p=>{const ii=p.imageinfo&&p.imageinfo[0];if(!ii||!/jpe?g|png|webp/i.test(ii.mime||''))return null;const big=ii.width>1920&&ii.thumburl?ii.thumburl.replace(/\/\d+px-/,'/1920px-'):ii.url;
+      return{n:p.title.replace(/^File:/,'').replace(/\.[a-z]+$/i,'').replace(/[_-]+/g,' ').slice(0,40),th:ii.thumburl||ii.url,big,w:ii.width,h:ii.height}}).filter(Boolean).slice(0,30);
+    $('#findNote').textContent=findRes.length?`${findRes.length} real photos of “${q}” — tap one. Photos: Wikimedia Commons (free licences).`:'No photos found — try another name (e.g. “Taj Mahal Agra”).';bgTiles()}
+  catch(e){console.error(e);$('#findNote').textContent='Search failed — check your internet and try again.'}}
+$('#findGo').onclick=()=>findPlaces($('#findQ').value);$('#findQ').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();findPlaces(e.target.value);e.target.blur()}});
+function useRealBg(img,name){const id='f'+Date.now();BGS.push({id,n:name||'Place',c:'mine trend',k:'img',img});
+  Object.assign(S,{autofit:1,shadow:1,bgBlur:Math.max(S.bgBlur,7),blend:Math.max(S.blend,70)});setBg(id)}
+$('#bgGrid').addEventListener('click',async e=>{const t=e.target.closest('[data-fi]');if(!t||!cur)return;e.stopImmediatePropagation();const r=findRes[+t.dataset.fi];busy('Loading the real photo…');
+  try{const im=await new Promise((res,rej)=>{const x=new Image();x.crossOrigin='anonymous';x.onload=()=>res(x);x.onerror=rej;x.src=r.big});useRealBg(im,r.n);toast('Placed — adjust size and position below if needed')}
+  catch(err){toast('That photo could not be loaded — try another')}finally{busy(null)}},true);
 $('#bgGrid').onclick=e=>{if(e.target.closest('#bgUp')){$('#bgFile').click();return}const t=e.target.closest('.bt');if(!t||!cur)return;setBg(t.dataset.b)};
 function setBg(id){const d=BGS.find(b=>b.id===id);S.bg=id;
   if(d.u)loadImg(d.u).catch(()=>{});
@@ -1367,8 +1389,10 @@ function stUI(){$$('[data-se]').forEach(b=>b.classList.toggle('on',b.dataset.se=
   $('#stNote').innerHTML=stEng==='free'?'Free — runs on Hugging Face (FLUX.1 Kontext, falls back to Qwen Image Edit). Uses the same free Hugging Face token as Cloud AI (set it in the Enhance tab); a free account covers several outfits a day. Takes about 20–60 s.':'Google Gemini with your own API key (paid per image).'}
 $('#stEng').onclick=e=>{const b=e.target.closest('[data-se]');if(!b)return;stEng=b.dataset.se;ls.set('roop.steng',stEng);stUI()};stUI();
 /* Direct Gradio REST API (upload → call → event stream). Clear HTTP errors instead of a silent client. */
+/* free AI chain: each tried in turn until one works. With your token first; then anonymous, which uses a separate free allowance */
+const AICHAIN=(up,p)=>{const L=[['black-forest-labs/FLUX.1-Kontext-Dev',[up,p,42,true,2.5,28],'FLUX Kontext'],['Qwen/Qwen-Image-Edit',[up,p,42,true,4,30,false],'Qwen Image Edit']],tok=(ls.get('roop.hf')||'').trim(),out=L.map(x=>[...x,false]);if(tok)L.forEach(x=>out.push([x[0],x[1],x[2]+' (guest)',true]));return out};
 const hfHost=sp=>'https://'+sp.toLowerCase().replace(/[\/._]/g,'-')+'.hf.space';
-async function hfRest(space,ep,args,label,t0){const tok=(ls.get('roop.hf')||'').trim(),H=tok?{Authorization:'Bearer '+tok}:{},base=hfHost(space);
+async function hfRest(space,ep,args,label,t0,anon){const tok=anon?'':(ls.get('roop.hf')||'').trim(),H=tok?{Authorization:'Bearer '+tok}:{},base=hfHost(space);
   const call=async pre=>{const data=[];for(const a of args){if(a instanceof Blob){busy(`${label}: uploading your photo…`);const fd=new FormData();fd.append('files',a,a.name||'photo.jpg');
         const r=await fetch(`${base}${pre}/upload`,{method:'POST',headers:H,body:fd});if(!r.ok)throw new Error(`upload refused (HTTP ${r.status}) ${(await r.text()).slice(0,120)}`);const pth=(await r.json())[0];
         data.push({path:pth,orig_name:a.name||'photo.jpg',meta:{_type:'gradio.FileData'}})}else data.push(a)}
@@ -1386,8 +1410,8 @@ async function hfRest(space,ep,args,label,t0){const tok=(ls.get('roop.hf')||'').
               const ir=await fetch(u,{headers:H});if(!ir.ok)throw new Error('could not download the result (HTTP '+ir.status+')');return await ir.blob()}}}}
       throw new Error('stream ended without a result'+(seen.length?' (events: '+seen.slice(-4).join(', ')+')':''))};
   try{return await call('/gradio_api')}catch(e){if(/HTTP 404/.test(e.message))return await call('');throw e}}
-async function hfEdit(space,ep,args,label,t0,tries=2){let lastErr='';
-  for(let attempt=1;attempt<=tries;attempt++){try{return await hfRest(space,ep,args.map(a=>a&&a.__file?a.__file:a),label+(attempt>1?' (retry)':''),t0)}catch(e){lastErr=String(e&&e.message||e);console.warn(label,lastErr)}
+async function hfEdit(space,ep,args,label,t0,tries=2,anon=false){let lastErr='';
+  for(let attempt=1;attempt<=tries;attempt++){try{return await hfRest(space,ep,args.map(a=>a&&a.__file?a.__file:a),label+(attempt>1?' (retry)':''),t0,anon)}catch(e){lastErr=String(e&&e.message||e);console.warn(label,lastErr)}
     if(/quota|exceeded|log ?in|sign ?in|401|403|nsfw|not allowed|429/i.test(lastErr))break;if(attempt<tries){busy(`${label}: trying again…`);await new Promise(r=>setTimeout(r,2500))}}
   throw new Error(lastErr)}
 async function hfEditOld(space,ep,args,label,t0,tries=2){if(!GC)GC=await import('./vendor/gradio-client.js');const tok=(ls.get('roop.hf')||'').trim();let lastErr='';
@@ -1421,9 +1445,8 @@ async function freeStudio2(P,prompt,kind){const t0=performance.now();busy('Prepa
     up=new File([await canvasBlob(c,'image/jpeg',.95)],'photo.jpg',{type:'image/jpeg'});
     ptxt=`This is a real photograph of ${P._place.replace(/,.*$/,'')} with people standing in front of it. Make it look like one real, unedited photo taken there on a phone camera: blend the people naturally into the scene — match the light direction, exposure, colour temperature and contrast to the place, add soft realistic shadows where they stand, and keep the background's real depth of field. Do not change the place or the landmark, and do not change the people's faces, hair, clothes, pose, size or position.`}
   if(!GC)GC=await import('./vendor/gradio-client.js');let blob=null,used='',errs=[];
-  try{blob=await hfEdit('black-forest-labs/FLUX.1-Kontext-Dev','/infer',[up,ptxt,42,true,2.5,28],'FLUX Kontext',t0);used='FLUX.1 Kontext'}catch(e){errs.push('FLUX: '+(e.message||e))}
-  if(!blob){try{blob=await hfEdit('Qwen/Qwen-Image-Edit','/infer',[up,ptxt,42,true,4,30,false],'Qwen Image Edit',t0);used='Qwen Image Edit'}catch(e){errs.push('Qwen: '+(e.message||e))}}
-  if(!blob){const all=errs.join(' · ');throw new Error(/quota|zerogpu|log ?in|sign ?in|401|403|exceeded/i.test(all)?((ls.get('roop.hf')||'')?'Your free Hugging Face GPU time for today is used up — it refills daily; try again later, or use Gemini.':'Hugging Face needs your free token for this — add it in the Enhance tab (Cloud AI → Free Hugging Face token).')+' ('+all.slice(0,160)+')':/interrupted/.test(all)?'The connection to the free AI was cut before the picture came back. This happens when the screen locks or you switch apps while it works, or when the free server is overloaded. Keep the app open on screen and try again. ('+all.slice(0,180)+')':all.slice(0,260))}
+  for(const [sp,args,lab,anon] of AICHAIN(up,ptxt)){if(blob)break;try{blob=await hfEdit(sp,'/infer',args,lab,t0,anon?1:2,anon);used=lab}catch(e){errs.push(lab+': '+(e.message||e))}}
+  if(!blob){const all=errs.join(' · ');throw new Error(/quota|zerogpu|log ?in|sign ?in|401|403|exceeded/i.test(all)?((ls.get('roop.hf')||'')?'All the free AI options are used up for today — they refill daily.':'Hugging Face needs your free token for this — add it in the Enhance tab (Cloud AI → Free Hugging Face token).')+' ('+all.slice(0,160)+')':/interrupted/.test(all)?'The connection to the free AI was cut before the picture came back. This happens when the screen locks or you switch apps while it works, or when the free server is overloaded. Keep the app open on screen and try again. ('+all.slice(0,180)+')':all.slice(0,260))}
   /* 1) make the AI picture as sharp as a camera photo: Real-ESRGAN on the phone (falls back to a plain resize) */
   let big=blob;try{const r=await srCore(blob,1.1e6,17e6,'Sharpening the AI result on your phone: ',null,false);big=r.blob}catch(e){console.warn('sr',e)}
   busy('Blending with your photo…');await tick();
@@ -1462,8 +1485,7 @@ async function freeScene(P,scene,extra){const t0=performance.now();busy('Prepari
   if(!GC)GC=await import('./vendor/gradio-client.js');ensureMask(P);
   const ptxt=`Remove all the people from this photo completely and show the empty place. Change the location to: ${scene}.${extra?' '+extra+'.':''} Keep the same camera position, viewing angle, eye level, lens and framing as this photo, with the light coming from the same direction. Only the empty location — no people, no text. Photorealistic photograph.`;
   let blob=null,used='',errs=[];
-  try{blob=await hfEdit('black-forest-labs/FLUX.1-Kontext-Dev','/infer',[up,ptxt,42,true,2.5,28],'FLUX Kontext',t0);used='FLUX.1 Kontext'}catch(e){errs.push('FLUX: '+(e.message||e))}
-  if(!blob){try{blob=await hfEdit('Qwen/Qwen-Image-Edit','/infer',[up,ptxt,42,true,4,30,false],'Qwen Image Edit',t0);used='Qwen Image Edit'}catch(e){errs.push('Qwen: '+(e.message||e))}}
+  for(const [sp,args,lab,anon] of AICHAIN(up,ptxt)){if(blob)break;try{blob=await hfEdit(sp,'/infer',args,lab,t0,anon?1:2,anon);used=lab}catch(e){errs.push(lab+': '+(e.message||e))}}
   if(!blob){const all=errs.join(' · ');throw new Error(/quota|zerogpu|log ?in|sign ?in|401|403|exceeded/i.test(all)?'Your free Hugging Face GPU time is used up or the token is missing — try later, or add the token in the Enhance tab. ('+all.slice(0,140)+')':all.slice(0,260))}
   busy('Cutting out your people…');await (P.maskP||Promise.resolve());const img=await decodeImg(blob);return{img,used,secs:Math.round((performance.now()-t0)/1000)}}
 
@@ -1472,7 +1494,8 @@ $('#genBtn').onclick=async()=>{if(!cur)return toast('Choose a photo first');cons
     try{const r=await freeStudio(P,prompt,kind),im=await decodeImg(r.res);
       P.bv=(P.bv||0)+1;P.file=r.res;P.ai=null;P.pf=null;P.ops=[];P.iw=im.naturalWidth;P.ih=im.naturalHeight;P.base=toBase(im,P.iw,P.ih);P.w0=P.base.width;P.ref=copyID(P.base);P.faces=[];dropMask(P);P.thumb=thumbOf(P.base);
       setDims();bgC.key=null;syncUI();req();commit('geo');renderStrip();$('#genInfo').textContent=`✓ Done with ${r.used} in ${r.secs}s — ${r.kept?`${r.kept} of ${r.faces} real face(s) put back`:'no face found, AI result used'}; saved at ${P.iw}×${P.ih}. Undo brings the previous version back.`;toast('Done — tap Full screen to compare')}
-    catch(e){console.error(e);$('#genInfo').textContent='✗ Not applied — '+String(e&&e.message||e);toast('AI Studio: '+String(e&&e.message||e).slice(0,120))}
+    catch(e){console.error(e);if(kind==='r'){try{const im=await loadImgW(REAL[place],2000);useRealBg(im,place.replace(/,.*$/,''));$('#genInfo').textContent='The free AI is used up right now, so you were placed into the real photo on your phone instead (free, unlimited). Fine-tune size, position, blend and shadow in the Backdrop tab. ('+String(e&&e.message||e).slice(0,120)+')';return}catch(e2){}}
+      $('#genInfo').textContent='✗ Not applied — '+String(e&&e.message||e);toast('AI Studio: '+String(e&&e.message||e).slice(0,120))}
     finally{busy(null);$('#genBtn').disabled=false}return}
   if(!($('#apiKey').value||'').trim()){$('#keyBox').open=true;$('#apiKey').focus();return toast('Add your Gemini API key first')}
   ls.set('roop.key',$('#apiKey').value.trim());
